@@ -31,7 +31,6 @@ export const INTENTS: readonly (readonly [string, readonly string[]])[] = [
   ["主题配色", ["scheme"]],
   ["折叠过程", ["fold-work", "folding"]],
   ["崩溃日志", ["logs"]],
-  ["登录账号", ["account"]],
   ["自动归档", ["auto-archive"]],
   ["esc 停止", ["esc-stop"]],
   ["联网搜索", ["web-access"]],

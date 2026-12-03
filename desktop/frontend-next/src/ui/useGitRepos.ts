@@ -24,19 +24,21 @@ const noRoute = (e: unknown) => e instanceof HttpError && (e.status === 404 || e
 // moves (the window looked back at), not after every tool call: which
 // repositories exist almost never changes, and the kernel answers from what it
 // kept while it has not. Requests that overlap are one request.
-export function useGitRepos(port: AgentPort, again = 0): GitRepoList {
+export function useGitRepos(port: AgentPort, again = 0, enabled = true): GitRepoList {
   const [state, setState] = useState<{ repos: GitRepoRow[]; failure: string }>({ repos: [], failure: "" });
   const flying = useRef(false);
   const live = useRef(true);
   useEffect(() => () => { live.current = false; }, []);
   const read = useCallback(() => {
+    // Closed means the reader asked for no Git: answer from nothing, never the kernel.
+    if (!enabled) { setState({ repos: [], failure: "" }); return; }
     if (flying.current) return;
     flying.current = true;
     port.gitRepos().then(
       (r) => live.current && setState({ repos: r.repos, failure: "" }),
       (e) => live.current && setState(noRoute(e) ? { repos: OLD_KERNEL, failure: "" } : { repos: [], failure: reason(e) }),
     ).finally(() => { flying.current = false; });
-  }, [port]);
+  }, [port, enabled]);
   useEffect(() => { read(); }, [read, again]);
   return { ...state, retry: read };
 }

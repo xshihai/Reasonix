@@ -10,6 +10,9 @@ import { rememberActivePane } from "./activepane";
 import { boot, STORAGE } from "../i18n";
 import { HttpError, type MemoryCatalog } from "../port/port";
 
+// This exercises the account sign-out path, which the shipped build hides.
+vi.mock("../accountchannel", () => ({ ACCOUNT_RETIRED: false }));
+
 beforeEach(async () => { await import("./Settings"); localStorage.setItem(STORAGE, "zh"); boot(); });
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); });
@@ -35,7 +38,7 @@ it("keeps machine reads separate from active-pane account operations", async () 
   expect(remoteMemories).not.toHaveBeenCalled();
   expect(localAccount).not.toHaveBeenCalled();
   expect(remoteAccount).toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("tab", { name: /账号/ }));
+  await userEvent.click(screen.getByRole("tab", { name: /版本与诊断/ }));
   await screen.findAllByText("Remote account");
   await userEvent.click(screen.getByRole("button", { name: "退出登录" }));
   await userEvent.click(screen.getByRole("button", { name: /确认退出/ }));

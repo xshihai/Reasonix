@@ -9,6 +9,9 @@ import { MockPort } from "../port/mock";
 import { MockHub } from "../port/mock_hub";
 import type { AccountState, AgentPort, MarketPlan, SessionStatus } from "../port/port";
 
+// This exercises the account sign-out flow, which the shipped build hides.
+vi.mock("../accountchannel", () => ({ ACCOUNT_RETIRED: false }));
+
 afterEach(cleanup);
 
 function deferred<T>() {

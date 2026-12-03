@@ -60,6 +60,7 @@ import { AgentRunView } from "./AgentRunView";
 import { JobRunView } from "./JobRunView";
 import { useAgentTabs, type AgentRequest } from "./useAgentTabs";
 import { readRecentFiles, rememberFile } from "./recentFiles";
+import { setGitEnabled, useGitEnabled } from "../state/gitenabled";
 
 export function WorkbenchPanel({
   port,
@@ -67,7 +68,7 @@ export function WorkbenchPanel({
   manual,
   shown,
   scheme,
-  changes,
+  changes: changesIn,
   onTreeChanged,
   running = false,
   wrote = 0,
@@ -133,6 +134,10 @@ export function WorkbenchPanel({
   agentRequest?: AgentRequest;
 }) {
   const preview = useHtmlPreview(port, allTabs, remote);
+  // Git is off unless this machine turned it on; everything below reads `changes`
+  // through that gate, so closing it hides the diff marks and stops the reads.
+  const gitOn = useGitEnabled();
+  const changes = gitOn ? changesIn : [];
   const tabs = preview.tabs;
   const [files, setFiles] = useState<string[]>([]),
     [directories, setDirectories] = useState<string[]>([]),
@@ -150,6 +155,7 @@ export function WorkbenchPanel({
   const toggleExplorer = () => { supersede(); setLauncher(false); setShowFiles((on) => launcher || !on); };
   const [changesOpen, setChangesOpen] = useState(false);
   const openChanges = () => {
+    if (!gitOn) return;
     supersede(); setLauncher(false); setShowFiles(false); setChangesOpen(true);
     setDismissed((v) => (v.has("changes:") ? new Set([...v].filter((k) => k !== "changes:")) : v)); setSelected("changes:");
   };
@@ -222,7 +228,7 @@ export function WorkbenchPanel({
   // only as stale as the last time it asked. A delete in another application
   // tells nobody here; looking back at the window is when it can have happened.
   const glance = useGlance();
-  const gitRepos = useGitRepos(port, glance);
+  const gitRepos = useGitRepos(port, glance, gitOn);
   useEffect(() => {
     if (!shown) return;
     folderRequests.clear();
@@ -604,15 +610,12 @@ export function WorkbenchPanel({
         )}
       </header>
       {closeFailure && <div className="workbench-error workbench-close-error" role="alert">{closeFailure}</div>}
-      <div className="workbench-body" data-files={showFiles && !launcher ? "" : undefined}>
+      <div className="workbench-body" data-files={showFiles && !launcher ? "" : undefined} data-blank={showFiles && !launcher && !active && !failed ? "" : undefined}>
         <main className="workbench-canvas">
           {failed && (launcher || active?.kind !== "file") && (
             <div className="workbench-error" role="alert">
               {failed}
             </div>
-          )}
-          {!launcher && !active && showFiles && (
-            <WorkbenchState icon="file" title={t("workbench.pick_a_file")} detail={t("workbench.pick_a_file_detail")} />
           )}
           {(launcher || (!active && !showFiles)) && (
             <WorkbenchLauncher
@@ -635,7 +638,7 @@ export function WorkbenchPanel({
               onOpenDocument={(path) => port.openDocument(path)}
             />
           )}
-          {active?.kind === "changes" && (
+          {gitOn && active?.kind === "changes" && (
             <WorkbenchChangesPage port={port} changes={changes} branch={gitRepos.repos.find((r) => r.dir === "")?.branch} shown={shown && !launcher}
               remote={remote} onOpen={(path) => { openFile(path); setMode("diff"); }} onChanged={onTreeChanged} />
           )}
@@ -727,6 +730,8 @@ export function WorkbenchPanel({
               setShowsHiddenFiles(on);
               setHidden(on);
             }}
+            git={gitOn}
+            onGit={setGitEnabled}
             onReveal={() => reveal("")}
             openWith={hub && !remote ? <OpenWithMenu hub={hub} root={workspaceRoot} platform={platform} onError={(e) => setListFailed(reason(e))} /> : undefined}
           />

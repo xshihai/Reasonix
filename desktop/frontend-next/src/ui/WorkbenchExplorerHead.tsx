@@ -13,6 +13,8 @@ export function WorkbenchExplorerHead({
   revealable,
   hidden,
   onHidden,
+  git,
+  onGit,
   onReveal,
   openWith,
 }: {
@@ -21,6 +23,8 @@ export function WorkbenchExplorerHead({
   revealable: boolean;
   hidden: boolean;
   onHidden: (on: boolean) => void;
+  git: boolean;
+  onGit: (on: boolean) => void;
   onReveal: () => void;
   openWith?: ReactNode;
 }) {
@@ -37,6 +41,16 @@ export function WorkbenchExplorerHead({
     <div className="workbench-explorer-head">
       <span>{t("workbench.explorer")}</span>
       <small>{count}</small>
+      <button
+        className="workbench-open-editor"
+        data-action="workbench.git-enabled"
+        aria-pressed={git}
+        title={t("workbench.show_git_features")}
+        aria-label={t("workbench.show_git_features")}
+        onClick={() => onGit(!git)}
+      >
+        <StudioIcon name="branch" />
+      </button>
       <button
         className="workbench-open-editor"
         data-action="workbench.hidden"

@@ -1,4 +1,5 @@
 import { FEEDBACK_RETIRED } from "../feedbackchannel";
+import { ACCOUNT_RETIRED } from "../accountchannel";
 import { StudioIcon } from "./StudioIcon";
 import type { ReactNode } from "react";
 import { MODS_SHOWN } from "./modsgate";
@@ -51,7 +52,7 @@ export const NAV: [string, [Section, string][]][] = [
       ["appearance", "settings.appearance"],
       ["storage", "settings.data"],
       ["network", "usage.connections"],
-      ["account", "settings.account_and_about"],
+      ["account", "settings.version_and_diagnostics"],
       ["advanced", "settings.advanced"],
     ],
   ],
@@ -68,7 +69,7 @@ export const SECTION_DESC: Partial<Record<Section, string>> = {
   appearance: "settings.light_or_dark_colours_fonts",
   storage: "settings.memory_usage_storage_backup",
   network: "settings.network_remote_machines_phone",
-  account: "settings.account_version_logs_community",
+  account: "settings.account_version_logs",
 };
 
 /** When a change to this setting is in force.
@@ -220,15 +221,13 @@ export const SETTINGS: SettingEntry[] = [
   { section: "remote", anchor: "phone", title: "remote.phone_access", scope: "machine", apply: "immediate", keywords: ["手机", "扫码", "二维码", "局域网", "配对", "phone", "mobile", "qr"] },
   { section: "remote", anchor: "phone-notify", within: "phone", title: "remote.phone_notifications", scope: "machine", apply: "immediate", keywords: ["推送", "提醒", "手机", "批准", "push", "notification", "phone"] },
   { section: "remote", anchor: "phone-device", within: "phone", title: "remote.this_phones_reminders", scope: "machine", apply: "immediate", keywords: ["推送", "提醒", "手机", "push", "notification"] },
-  { section: "account", anchor: "account", title: "settings.account", scope: "account", apply: "immediate", keywords: ["登录", "社区"] },
+  { section: "account", anchor: "account", title: "settings.account", scope: "account", apply: "immediate", hidden: ACCOUNT_RETIRED, keywords: ["登录"] },
   // Shown only while signed in; restoring writes through the ordinary config paths and reloads the runtime.
   { section: "storage", anchor: "backup-file", title: "data.export_and_import_config", scope: "machine", apply: "immediate", keywords: ["备份", "导出", "导入", "换机", "迁移", "文件"] },
   { section: "storage", anchor: "backup", title: "data.cloud_backup", scope: "account", apply: "immediate", keywords: ["备份", "恢复", "换机", "同步", "导出"] },
   { section: "versions", anchor: "versions", title: "common.version", scope: "machine", apply: "immediate", keywords: ["更新", "升级"] },
   { section: "common", anchor: "update-mode", title: "about.update_mode", scope: "machine", apply: "immediate", keywords: ["自动更新", "检查更新", "更新提醒", "后台", "update", "auto update", "notify", "自动下载", "download"] },
   { section: "versions", anchor: "logs", title: "about.logs_and_abnormal_exit_records", scope: "machine", apply: "none", keywords: ["日志", "崩溃", "闪退", "异常退出", "log", "logs", "crash", "路径"] },
-  { section: "versions", anchor: "community", title: "common.community_and_contributors", scope: "machine", apply: "none", keywords: ["社区", "交流群", "QQ", "加群", "二维码", "discord", "贡献者", "contributors", "community"] },
-  { section: "versions", anchor: "sponsor", title: "about.support_the_project", scope: "machine", apply: "none", keywords: ["捐助", "支付宝", "微信支付", "收款码", "paypal", "donate", "sponsor", "support", "alipay", "wechat"] },
   { section: "memory", anchor: "memory", title: "data.memory", scope: "chosen", apply: "immediate", keywords: ["记住", "忘记", "事实"] },
   { section: "usage", anchor: "currency", title: "usage.cost_display_currency", scope: "machine", apply: "immediate", keywords: ["币种", "货币", "人民币", "美元", "currency", "CNY", "USD", "汇率"] },
   { section: "usage", anchor: "upload-usage", title: "usage.upload_volume", scope: "machine", apply: "none", keywords: ["流量", "上传", "带宽", "请求", "upload", "traffic", "bandwidth"] },

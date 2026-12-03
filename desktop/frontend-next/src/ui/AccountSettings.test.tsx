@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import "./testkit";
 import { MockPort } from "../port/mock";
 import type { AccountState, AgentPort } from "../port/port";
 import { AccountSettings } from "./AccountSettings";
+
+// The shipped build ships the account card hidden; this draws the visible
+// build so the sign-in and sign-out flow stays covered. account-retired.test.tsx
+// holds the default-hidden state.
+vi.mock("../accountchannel", () => ({ ACCOUNT_RETIRED: false }));
 
 afterEach(cleanup);
 
@@ -17,10 +22,10 @@ function draw(state: AccountState | null) {
   );
 }
 
-it("is account, version and diagnostics, and about: one row per setting", () => {
+it("is account and version and diagnostics: one row per setting", () => {
   draw({ signedIn: false });
-  expect([...document.querySelectorAll(".prefs-card > header h3")].map((h) => h.textContent)).toEqual(["账号", "版本与诊断", "关于"]);
-  for (const id of ["account", "versions", "logs", "community", "sponsor"]) expect(document.querySelector(`[data-setting="${id}"]`), id).toBeTruthy();
+  expect([...document.querySelectorAll(".prefs-card > header h3")].map((h) => h.textContent)).toEqual(["账号", "版本与诊断"]);
+  for (const id of ["account", "versions", "logs"]) expect(document.querySelector(`[data-setting="${id}"]`), id).toBeTruthy();
 });
 
 it("offers sign-in when signed out and the account when signed in", () => {
