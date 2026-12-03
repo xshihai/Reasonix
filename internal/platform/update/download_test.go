@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -52,6 +53,11 @@ func serveReleases(t *testing.T, releases ...release) *releaseServer {
 		mux.ServeHTTP(w, r)
 	}))
 	t.Cleanup(rs.Close)
+	// A version the catalog lacks falls back to the release itself, so a test
+	// that asks for one must be answered here rather than by the real GitHub.
+	if c := rs.Client(); c.Transport != nil {
+		c.Transport = localOnly{c.Transport}
+	}
 
 	idx := Index{SchemaVersion: 1}
 	for _, rel := range releases {
@@ -86,6 +92,33 @@ func serveJSON(t *testing.T, v any) http.HandlerFunc {
 		t.Fatal(err)
 	}
 	return serveBytes(body)
+}
+
+// localOnly answers everything off this machine with 404, so a test never
+// reaches a public service that the real build reads.
+type localOnly struct{ next http.RoundTripper }
+
+func (l localOnly) RoundTrip(r *http.Request) (*http.Response, error) {
+	switch r.URL.Hostname() {
+	case "127.0.0.1", "localhost":
+		return l.next.RoundTrip(r)
+	}
+	return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+}
+
+// githubAnswers answers chosen GitHub addresses and passes everything else on,
+// so a test can stand in for the release list without a network.
+type githubAnswers struct {
+	answers map[string]string
+	next    http.RoundTripper
+}
+
+func (g githubAnswers) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, ok := g.answers[r.URL.String()]
+	if !ok {
+		return g.next.RoundTrip(r)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{"Content-Type": {"application/json"}}, Request: r}, nil
 }
 
 // serveBytes honours Range, as the mirror and GitHub both do.
@@ -192,6 +225,42 @@ func TestDownloadRefusesAVersionNotInTheCatalog(t *testing.T) {
 	_, err := u.Download(context.Background(), "v1.9.9", Report{})
 	if err == nil || !strings.Contains(err.Error(), "not in the published catalog") {
 		t.Fatalf("error = %v, want a refusal to install an unpublished version", err)
+	}
+}
+
+// Detection reads the release list, which reaches a new version before the
+// catalog does. Installing it must still work: the release names its own
+// manifest, and the bytes earn the same signature and digest checks.
+func TestDownloadResolvesAReleaseTheCatalogHasNotReached(t *testing.T) {
+	build := []byte("the build published before the catalog")
+	rs := serveReleases(t, release{"v2.0.1", build})
+	empty := httptest.NewServer(serveJSON(t, Index{SchemaVersion: 1, Versions: []IndexEntry{}}))
+	t.Cleanup(empty.Close)
+
+	transport := githubAnswers{
+		next: localOnly{rs.Client().Transport},
+		answers: map[string]string{
+			githubAPIBase + "/releases/tags/studio-v2.0.1": fmt.Sprintf(
+				`{"tag_name":"studio-v2.0.1","assets":[{"name":"latest.json","browser_download_url":%q}]}`,
+				rs.URL+"/v2.0.1/latest.json"),
+		},
+	}
+	u := New(Options{
+		Current:  "v2.0.0",
+		IndexURL: empty.URL,
+		HTTP:     &http.Client{Transport: transport},
+		CacheDir: tempdir.New(t),
+	})
+
+	if _, err := u.Download(context.Background(), "v2.0.1", Report{}); err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	cached, body, err := Cache{Dir: u.opts.CacheDir}.Verified("v2.0.1")
+	if err != nil {
+		t.Fatalf("the release's artifact should be cached ready to install: %v", err)
+	}
+	if string(body) != string(build) || cached.Version != "v2.0.1" {
+		t.Fatalf("cached %s %q, want the release's own build", cached.Version, body)
 	}
 }
 

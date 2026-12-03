@@ -11,10 +11,10 @@ import (
 	"reasonix/internal/contract/config"
 )
 
-// StudioCatalog is Studio's own rollback catalog, published by
-// release-studio.yml. It is a constant rather than something a caller names: a
-// catalog that could be pointed elsewhere is one whose entries would offer to
-// "update" Studio into a different product.
+// StudioCatalog is Studio's own rollback catalog, still published by
+// release-studio.yml. Installs resolve every version through it, and the panel
+// reads it for the one thing GitHub cannot say: which releases the publisher
+// pulled. What is published, newest and newer come from the release list.
 const StudioCatalog = StudioMirror + "/studio/versions.json"
 
 // Install is what a shell knows about itself that the kernel cannot work out.
@@ -63,7 +63,7 @@ type VersionHub struct {
 // than one that says the catalog could not be reached.
 const catalogTimeout = 15 * time.Second
 
-// Hub reads the rollback catalog for one install, so no shell holds a copy of
+// Hub reads the published releases for one install, so no shell holds a copy of
 // what "newer", "pinned" or "latest" mean.
 func Hub(ctx context.Context, in Install) VersionHub {
 	return HubRefreshing(ctx, in, false)
@@ -87,13 +87,14 @@ func readHub(ctx context.Context, in Install) VersionHub {
 }
 
 // hubOver is Hub with the route already decided, so a test can answer the
-// catalog without reaching the network. The catalog URL stays a constant: what
+// release list without reaching the network. The address stays a constant: what
 // is injectable here is how the fetch travels, never where it lands.
 func hubOver(ctx context.Context, in Install, client *http.Client) VersionHub {
 	hub := VersionHub{Current: in.Version, Pinned: PinnedVersion()}
 	ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
 	defer cancel()
-	st, err := New(Options{Current: in.Version, Pinned: hub.Pinned, HTTP: client, IndexURL: StudioCatalog, UserAgent: UserAgent(in.Version)}).Check(ctx)
+	idx, readErr := catalogOver(ctx, client, UserAgent(in.Version))
+	st, err := statusOf(hub.Current, hub.Pinned, idx, readErr)
 	hub.Latest, hub.Newer, hub.StalePin = st.Latest, st.Newer, st.StalePin
 	hub.Versions = versionRows(st.Entries, in.Version)
 	if st.Withdrawn != nil {
@@ -103,6 +104,57 @@ func hubOver(ctx context.Context, in Install, client *http.Client) VersionHub {
 		hub.Err = err.Error()
 	}
 	return hub.nonNil()
+}
+
+// catalogOver is the catalog detection reads: the release list, plus the
+// publisher's withdrawal record, which GitHub has no field for. The record is
+// best-effort and separately bounded, so a mirror that does not answer costs
+// the panel nothing but the explanation.
+func catalogOver(ctx context.Context, client *http.Client, userAgent string) (*Index, error) {
+	releases, err := FetchReleases(ctx, client, userAgent)
+	if err != nil {
+		return nil, err
+	}
+	idx := GitHubIndex(releases)
+	withdrawalOver(ctx, client, userAgent, idx)
+	return idx, nil
+}
+
+// withdrawnReadTimeout bounds the catalog read made only to learn what was
+// pulled. GitHub already answered what is published, so a mirror that is down
+// must not hold the panel open for the whole catalogTimeout.
+const withdrawnReadTimeout = 2 * time.Second
+
+func withdrawalOver(ctx context.Context, client *http.Client, userAgent string, idx *Index) {
+	ctx, cancel := context.WithTimeout(ctx, withdrawnReadTimeout)
+	defer cancel()
+	catalog, err := FetchIndex(ctx, client, StudioCatalog, userAgent)
+	if err != nil {
+		return
+	}
+	mergeWithdrawn(idx, catalog)
+}
+
+// mergeWithdrawn applies the publisher's record to the release list: a pulled
+// release leaves the catalog and is named apart, with the reason the record
+// carries and GitHub does not.
+func mergeWithdrawn(idx, catalog *Index) {
+	if idx == nil || catalog == nil {
+		return
+	}
+	for _, w := range catalog.Withdrawn {
+		if strings.TrimSpace(w.Version) == "" {
+			continue
+		}
+		kept := idx.Versions[:0]
+		for _, e := range idx.Versions {
+			if !SameVersion(e.Version, w.Version) {
+				kept = append(kept, e)
+			}
+		}
+		idx.Versions = kept
+		idx.Withdrawn = append(idx.Withdrawn, w)
+	}
 }
 
 // versionRows merges the running build into the catalog, newest first. The

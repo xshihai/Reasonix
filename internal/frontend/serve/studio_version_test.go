@@ -193,7 +193,7 @@ func TestNotesRouteKeepsADocumentOnceAndNeverAnErrorPage(t *testing.T) {
 	body := "<html>oops</html>"
 	transport := stubTransport(func(r *http.Request) (*http.Response, error) {
 		hits++
-		if r.URL.String() != "https://dl.reasonix.io/studio/notes/2.31.0.md" {
+		if r.URL.String() != "https://api.github.com/repos/"+update.GitHubRepo+"/releases/tags/studio-v2.31.0" {
 			t.Errorf("fetched %s", r.URL)
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
@@ -204,16 +204,16 @@ func TestNotesRouteKeepsADocumentOnceAndNeverAnErrorPage(t *testing.T) {
 
 	status, got := notesGet(t, srv, "/studio/versions/2.31.0/notes")
 	if status != http.StatusBadGateway || got["code"] != codeNotesUnreachable {
-		t.Fatalf("html page: got %d %v", status, got)
+		t.Fatalf("an error page: got %d %v", status, got)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Fatalf("the refused page was written: %v", entries)
 	}
 
-	contentType, body = "text/markdown; charset=utf-8", "# notes"
+	contentType, body = "application/json", `{"body":"# notes"}`
 	status, got = notesGet(t, srv, "/studio/versions/2.31.0/notes?retry=1")
 	if status != http.StatusOK || got["markdown"] != "# notes" || got["cached"] != false {
-		t.Fatalf("markdown: got %d %v", status, got)
+		t.Fatalf("release body: got %d %v", status, got)
 	}
 	before := hits
 	status, got = notesGet(t, srv, "/studio/versions/2.31.0/notes")

@@ -4,11 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,7 +24,7 @@ import (
 )
 
 // Each refusal is a different next step: a malformed version is the caller's,
-// an absent or unreachable object is the mirror's, and the kernel decides none
+// an absent or unreachable object is the release's, and the kernel decides none
 // of them from a message.
 var (
 	ErrNotesBadVersion  = errors.New("update: not a release version")
@@ -34,6 +35,11 @@ var (
 
 // NotesMaxBytes bounds one notes document. The largest shipped is 40 KB.
 const NotesMaxBytes = 256 << 10
+
+// notesJSONMaxBytes bounds the release object the document travels inside. It
+// is larger than the document it carries because the body is a JSON string,
+// and a declared size over this is refused before it is read.
+const notesJSONMaxBytes = 4 << 20
 
 // notesMaxVersion bounds the version string so a cache file name can never
 // exceed what a file system accepts.
@@ -53,10 +59,13 @@ type VersionNotes struct {
 
 var releaseVersion = regexp.MustCompile(`^v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z][0-9A-Za-z.]*)?)$`)
 
-// notesURL is where a release's notes live. It is built from a validated
-// version and the mirror constant, never from the catalog: the catalog only
-// says whether notes exist, so it cannot aim this fetch anywhere.
-func notesURL(v string) string { return StudioMirror + "/studio/notes/" + v + ".md" }
+// notesURL is the release that carries a version's changelog. It is built from
+// a validated version and the repository constant, never from the catalog: the
+// catalog only says whether notes exist, so it cannot aim this fetch anywhere.
+// The changelog is the release body itself — the same text on the release page.
+func notesURL(v string) string {
+	return githubAPIBase + "/releases/tags/" + url.PathEscape(studioTagPrefix+v)
+}
 
 func notesVersion(version string) (string, error) {
 	m := releaseVersion.FindStringSubmatch(strings.TrimSpace(version))
@@ -100,8 +109,9 @@ type notesState struct {
 var sharedNotes = &notesState{}
 
 // ReadNotes returns a release's notes from disk when they were ever fetched and
-// from the mirror otherwise. A fetched document is kept for good: a released
-// version's notes do not change. retry skips the short memory of a failure.
+// from the release itself otherwise. A fetched document is kept for good: a
+// released version's body does not change. retry skips the short memory of a
+// failure.
 func ReadNotes(ctx context.Context, in Install, version string, retry bool) (VersionNotes, error) {
 	client, err := netclient.NewHTTPClient(ProxySpec(), netclient.TransportOptions{})
 	if err != nil {
@@ -187,13 +197,13 @@ func (s *notesState) fetch(rq notesRequest, key, url string, fl *notesFlight) {
 	close(fl.done)
 }
 
-func fetchNotes(ctx context.Context, c *http.Client, url, userAgent string) (string, error) {
+func fetchNotes(ctx context.Context, c *http.Client, url string, userAgent string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNotesUnreachable, err)
 	}
 	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Accept", "text/markdown, text/plain")
+	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := c.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNotesUnreachable, err)
@@ -203,30 +213,32 @@ func fetchNotes(ctx context.Context, c *http.Client, url, userAgent string) (str
 	case resp.StatusCode == http.StatusNotFound:
 		return "", ErrNotesAbsent
 	case resp.StatusCode != http.StatusOK:
-		return "", fmt.Errorf("%w: %s", ErrNotesUnreachable, resp.Status)
-	case !documentType(resp.Header.Get("Content-Type")):
-		return "", fmt.Errorf("%w: the mirror answered with content type %q", ErrNotesUnreachable, resp.Header.Get("Content-Type"))
-	case resp.ContentLength > NotesMaxBytes:
+		return "", fmt.Errorf("%w: %s%s", ErrNotesUnreachable, resp.Status, githubQuota(resp))
+	case resp.ContentLength > notesJSONMaxBytes:
 		return "", ErrNotesTooLarge
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, NotesMaxBytes+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, notesJSONMaxBytes+1))
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNotesUnreachable, err)
 	}
-	if len(body) > NotesMaxBytes {
+	if int64(len(body)) > notesJSONMaxBytes {
 		return "", ErrNotesTooLarge
 	}
-	if !usableNotes(body) {
-		return "", fmt.Errorf("%w: the mirror answered something that is not a document", ErrNotesUnreachable)
+	// The release object is the judgement: a 200 that is an error page does not
+	// decode, and its text is never kept as a release's changelog.
+	var release struct {
+		Body string `json:"body"`
 	}
-	return string(body), nil
-}
-
-// documentType judges the declared type, never the body: an error page served
-// with a 200 must not be kept as a release's notes.
-func documentType(header string) bool {
-	typ, _, err := mime.ParseMediaType(header)
-	return err == nil && (typ == "text/markdown" || typ == "text/plain")
+	if err := json.Unmarshal(body, &release); err != nil {
+		return "", fmt.Errorf("%w: GitHub answered something that is not a release", ErrNotesUnreachable)
+	}
+	if !usableNotes([]byte(release.Body)) {
+		return "", ErrNotesAbsent
+	}
+	if len(release.Body) > NotesMaxBytes {
+		return "", ErrNotesTooLarge
+	}
+	return release.Body, nil
 }
 
 func usableNotes(b []byte) bool {

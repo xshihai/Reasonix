@@ -31,29 +31,61 @@ func (a *answersCatalog) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // Entries without a manifest are dropped by FetchIndex -- a rollback resolves
 // through the target version's own manifest -- so a fixture without one lists
-// nothing at all.
-const twoReleases = `{"versions":[
-  {"version":"2.11.0","tag":"studio-v2.11.0","manifest":"https://dl.reasonix.io/studio/2.11.0/manifest.json"},
-  {"version":"2.9.0","tag":"studio-v2.9.0","manifest":"https://dl.reasonix.io/studio/2.9.0/manifest.json"}
-]}`
+// nothing at all. The hub reads the release list instead, where a release
+// always names its manifest.
+const twoReleases = `[
+  {"tag_name":"studio-v2.11.0","published_at":"2026-01-02T00:00:00Z","body":"## 新增\n- x","assets":[]},
+  {"tag_name":"studio-v2.9.0","published_at":"2026-01-01T00:00:00Z","body":"","assets":[]}
+]`
 
 func hubFor(t *testing.T, rt *answersCatalog, running string) VersionHub {
 	t.Helper()
 	return hubOver(context.Background(), Install{Version: running}, &http.Client{Transport: rt})
 }
 
+// answersByURL answers each address with its own body, and everything else with
+// 404: the hub reads the release list and the withdrawal record, and a test
+// about one of them must not have the other answer with the same bytes.
+type answersByURL map[string]string
+
+func (a answersByURL) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, ok := a[r.URL.String()]
+	if !ok {
+		return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Request:    r,
+	}, nil
+}
+
+func hubWith(rt answersByURL, running string) VersionHub {
+	return hubOver(context.Background(), Install{Version: running}, &http.Client{Transport: rt})
+}
+
 // Where the fetch lands is not the shell's to choose: a catalog that could be
-// pointed elsewhere would offer to update Studio into another product.
-func TestHubReadsOnlyTheStudioCatalog(t *testing.T) {
+// pointed elsewhere would offer to update Studio into another product. The two
+// addresses are the release list and the publisher's withdrawal record.
+func TestHubReadsOnlyProjectAddresses(t *testing.T) {
 	rt := &answersCatalog{body: twoReleases}
 	hubFor(t, rt, "2.10.0")
 	if len(rt.asked) == 0 {
-		t.Fatal("the hub read no catalog at all")
+		t.Fatal("the hub read no release list at all")
 	}
+	listed := false
 	for _, url := range rt.asked {
-		if url != StudioCatalog {
-			t.Fatalf("fetched %q, want only %q", url, StudioCatalog)
+		switch url {
+		case GitHubReleasesURL:
+			listed = true
+		case StudioCatalog:
+		default:
+			t.Fatalf("fetched %q, which is neither the release list nor the withdrawal record", url)
 		}
+	}
+	if !listed {
+		t.Fatal("the hub never read the release list")
 	}
 }
 
@@ -92,7 +124,7 @@ func TestHubStillSaysWhatRunsWhenTheCatalogIsUnreachable(t *testing.T) {
 // A nil slice marshals to null and a client that maps over it crashes its
 // whole render, so an empty catalog stays an empty list.
 func TestHubNeverAnswersWithANullList(t *testing.T) {
-	hub := hubFor(t, &answersCatalog{body: `{"versions":[]}`}, "")
+	hub := hubFor(t, &answersCatalog{body: `[]`}, "")
 	if hub.Versions == nil {
 		t.Fatal("versions is nil, which marshals to null")
 	}

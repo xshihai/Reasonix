@@ -50,33 +50,53 @@ func (r Report) phase(name string) {
 }
 
 // ManifestFor resolves a published version to its own immutable manifest. The
-// catalog is the only way in: an entry names that release's <tag>/latest.json,
-// which never moves, so an older version resolves exactly as the newest does.
+// mirror catalog is tried first, because its rows name <tag>/latest.json and a
+// withdrawn version is refused from there. A version the catalog has not
+// caught up with — it is written after the release is published — resolves
+// from the release itself, so what detection offers can always be installed.
 func (u *Updater) ManifestFor(ctx context.Context, version string) (*Manifest, error) {
 	idx, err := FetchIndex(ctx, u.opts.HTTP, u.opts.IndexURL, u.opts.UserAgent)
+	if err == nil {
+		if w, gone := idx.WithdrawnVersion(version); gone {
+			return nil, fmt.Errorf("%w: %s", ErrWithdrawn, w.Version)
+		}
+		for _, e := range idx.Versions {
+			if SameVersion(e.Version, version) {
+				return u.fetchManifest(ctx, e.Manifest, version)
+			}
+		}
+	}
+	return u.manifestFromRelease(ctx, version)
+}
+
+// fetchManifest reads one immutable manifest and holds it to the version the
+// caller picked: a mis-published row would otherwise install a build nobody
+// chose from the list.
+func (u *Updater) fetchManifest(ctx context.Context, address, version string) (*Manifest, error) {
+	m, err := FetchManifestAt(ctx, u.opts.HTTP, address, u.opts.UserAgent)
 	if err != nil {
 		return nil, err
 	}
-	if w, gone := idx.WithdrawnVersion(version); gone {
-		return nil, fmt.Errorf("%w: %s", ErrWithdrawn, w.Version)
+	if !SameVersion(m.Version, version) {
+		return nil, fmt.Errorf("update: %s resolves to a manifest for %s", version, m.Version)
 	}
-	for _, e := range idx.Versions {
-		if !SameVersion(e.Version, version) {
-			continue
-		}
-		m, err := FetchManifestAt(ctx, u.opts.HTTP, e.Manifest, u.opts.UserAgent)
-		if err != nil {
-			return nil, err
-		}
-		// The catalog says this tag holds that version; the manifest under it has
-		// to agree, or a mis-published row would install a build the user never
-		// picked from the list.
-		if !SameVersion(m.Version, version) {
-			return nil, fmt.Errorf("update: %s resolves to a manifest for %s", version, m.Version)
-		}
-		return m, nil
+	return m, nil
+}
+
+// manifestFromRelease resolves a version through its own release, whose assets
+// either carry the manifest or name the mirror copy under the release's tag.
+// Withdrawal is not judged here: it is the catalog's record, and a version the
+// catalog calls pulled was refused above.
+func (u *Updater) manifestFromRelease(ctx context.Context, version string) (*Manifest, error) {
+	key, err := notesVersion(version)
+	if err != nil {
+		return nil, fmt.Errorf("update: %s is not in the published catalog", version)
 	}
-	return nil, fmt.Errorf("update: %s is not in the published catalog", version)
+	r, err := fetchRelease(ctx, u.opts.HTTP, studioTagPrefix+key, u.opts.UserAgent)
+	if err != nil {
+		return nil, fmt.Errorf("update: %s is not in the published catalog: %w", version, err)
+	}
+	return u.fetchManifest(ctx, releaseManifest(r), version)
 }
 
 // Download fetches one published version's artifact for this platform, verifies

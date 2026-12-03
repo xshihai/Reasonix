@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,18 @@ import (
 
 	"reasonix/internal/base/testenv"
 )
+
+// release carries notes the way GitHub answers: the changelog is the body of a
+// release object, not a markdown document.
+func releaseBody(body string) string {
+	b, err := json.Marshal(struct {
+		Body string `json:"body"`
+	}{Body: body})
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
 
 // mirror answers every request from handler, whatever address it was aimed at,
 // and counts them: the address is a constant, so a test changes the route only.
@@ -45,7 +58,7 @@ func notesReq(t *testing.T, c *http.Client) notesRequest {
 
 func TestNotesURLIsBuiltFromAReleaseVersionOnly(t *testing.T) {
 	v, err := notesVersion("v2.31.0")
-	if got := notesURL(v); err != nil || got != "https://dl.reasonix.io/studio/notes/2.31.0.md" {
+	if got := notesURL(v); err != nil || got != githubAPIBase+"/releases/tags/studio-v2.31.0" {
 		t.Fatalf("notesURL(v2.31.0) = %q, %v", got, err)
 	}
 	for _, bad := range []string{"", "latest", "../../x", "2.31", "2.31.0/../../x", "2.31.0?x=1", "https://evil.test/a"} {
@@ -57,10 +70,10 @@ func TestNotesURLIsBuiltFromAReleaseVersionOnly(t *testing.T) {
 
 func TestSecondReadComesFromDiskWithoutTheNetwork(t *testing.T) {
 	c, hits := mirror(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/studio/notes/2.31.0.md" {
+		if r.URL.Path != "/repos/"+GitHubRepo+"/releases/tags/studio-v2.31.0" {
 			t.Errorf("fetched %s", r.URL.Path)
 		}
-		_, _ = w.Write([]byte("# notes\n- a\n"))
+		_, _ = w.Write([]byte(releaseBody("# notes\n- a\n")))
 	})
 	rq, st := notesReq(t, c), &notesState{}
 	first, err := st.read(context.Background(), rq, "v2.31.0")
@@ -72,7 +85,7 @@ func TestSecondReadComesFromDiskWithoutTheNetwork(t *testing.T) {
 		t.Fatalf("second read = %+v, %v", second, err)
 	}
 	if n := hits.Load(); n != 1 {
-		t.Fatalf("the mirror was hit %d times, want 1", n)
+		t.Fatalf("the release was hit %d times, want 1", n)
 	}
 	if b, err := os.ReadFile(filepath.Join(rq.dir, "2.31.0.md")); err != nil || string(b) != first.Markdown {
 		t.Fatalf("cache file = %q, %v", b, err)
@@ -80,10 +93,10 @@ func TestSecondReadComesFromDiskWithoutTheNetwork(t *testing.T) {
 }
 
 func TestConcurrentReadsShareOneRequest(t *testing.T) {
-	release := make(chan struct{})
+	open := make(chan struct{})
 	c, hits := mirror(t, func(w http.ResponseWriter, r *http.Request) {
-		<-release
-		_, _ = w.Write([]byte("notes"))
+		<-open
+		_, _ = w.Write([]byte(releaseBody("notes")))
 	})
 	rq, st := notesReq(t, c), &notesState{}
 	var wg sync.WaitGroup
@@ -95,10 +108,10 @@ func TestConcurrentReadsShareOneRequest(t *testing.T) {
 		})
 	}
 	time.Sleep(100 * time.Millisecond)
-	close(release)
+	close(open)
 	wg.Wait()
 	if n := hits.Load(); n != 1 {
-		t.Fatalf("the mirror was hit %d times for 8 readers, want 1", n)
+		t.Fatalf("the release was hit %d times for 8 readers, want 1", n)
 	}
 }
 
@@ -118,7 +131,7 @@ func TestFailuresAreNotWrittenAndAreNotRepeatedWithinTheWindow(t *testing.T) {
 	}
 	rq.retry = true
 	if _, err := st.read(context.Background(), rq, "2.31.0"); err == nil || hits.Load() != 2 {
-		t.Fatalf("retry did not reach the mirror again (hits %d, err %v)", hits.Load(), err)
+		t.Fatalf("retry did not reach the release again (hits %d, err %v)", hits.Load(), err)
 	}
 }
 
@@ -129,7 +142,7 @@ func TestAFailureIsForgottenAfterTheWindowAndASuccessThenSticks(t *testing.T) {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
 		}
-		_, _ = w.Write([]byte("back"))
+		_, _ = w.Write([]byte(releaseBody("back")))
 	})
 	rq, st := notesReq(t, c), &notesState{}
 	if _, err := st.read(context.Background(), rq, "2.31.0"); err == nil {
@@ -155,21 +168,17 @@ func TestRefusalsKeepTheirIdentity(t *testing.T) {
 		{"absent", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }, ErrNotesAbsent},
 		{"edge refusal", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", http.StatusForbidden) }, ErrNotesUnreachable},
 		{"too large declared", func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Length", "999999")
+			w.Header().Set("Content-Length", "9999999")
 			_, _ = w.Write([]byte("x"))
 		}, ErrNotesTooLarge},
-		{"too large streamed", func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Transfer-Encoding", "chunked")
-			_, _ = w.Write([]byte(strings.Repeat("x", NotesMaxBytes+1)))
+		{"too large body", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(releaseBody(strings.Repeat("x", NotesMaxBytes+1))))
 		}, ErrNotesTooLarge},
-		{"empty", func(w http.ResponseWriter, r *http.Request) {}, ErrNotesUnreachable},
-		{"not text", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte{0xff, 0xfe, 0x00}) }, ErrNotesUnreachable},
+		{"no body to show", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(releaseBody("  "))) }, ErrNotesAbsent},
+		{"not a release", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>oops</html>")) }, ErrNotesUnreachable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, _ := mirror(t, func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "text/markdown")
-				tc.handler(w, r)
-			})
+			c, _ := mirror(t, tc.handler)
 			rq := notesReq(t, c)
 			if _, err := (&notesState{}).read(context.Background(), rq, "2.31.0"); !errors.Is(err, tc.want) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
@@ -184,7 +193,7 @@ func TestRefusalsKeepTheirIdentity(t *testing.T) {
 }
 
 func TestACorruptCacheFileIsRefetched(t *testing.T) {
-	c, hits := mirror(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("fresh")) })
+	c, hits := mirror(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(releaseBody("fresh"))) })
 	rq := notesReq(t, c)
 	if err := os.MkdirAll(rq.dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -208,10 +217,10 @@ func TestARedirectOffTheReleaseHostsIsRefused(t *testing.T) {
 }
 
 func TestACancelledCallerDoesNotFailTheSharedFetch(t *testing.T) {
-	release := make(chan struct{})
+	open := make(chan struct{})
 	c, _ := mirror(t, func(w http.ResponseWriter, r *http.Request) {
-		<-release
-		_, _ = w.Write([]byte("notes"))
+		<-open
+		_, _ = w.Write([]byte(releaseBody("notes")))
 	})
 	rq, st := notesReq(t, c), &notesState{}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -222,7 +231,7 @@ func TestACancelledCallerDoesNotFailTheSharedFetch(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
-	close(release)
+	close(open)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if got, err := st.read(context.Background(), rq, "2.31.0"); err == nil && got.Markdown == "notes" {
@@ -234,41 +243,37 @@ func TestACancelledCallerDoesNotFailTheSharedFetch(t *testing.T) {
 }
 
 func TestVersionRowsMarkOnlyEntriesWithNotes(t *testing.T) {
-	rows := versionRows([]IndexEntry{{Version: "v2.2.0", Notes: "https://dl.reasonix.io/studio/notes/2.2.0.md"}, {Version: "v2.1.0"}}, "2.2.0")
+	rows := versionRows([]IndexEntry{{Version: "v2.2.0", Notes: githubAPIBase + "/releases/tags/studio-v2.2.0"}, {Version: "v2.1.0"}}, "2.2.0")
 	if !rows[0].HasNotes || rows[1].HasNotes {
 		t.Fatalf("hasNotes = %v, %v; want true, false", rows[0].HasNotes, rows[1].HasNotes)
 	}
 }
 
-func TestAResponseOfTheWrongTypeIsRefusedAndNeverWritten(t *testing.T) {
-	for _, ct := range []string{"text/html; charset=utf-8", "application/json", "application/octet-stream", ""} {
+// A 200 is not the document: the release object is. A page an edge answers
+// instead of an object must never be kept as a version's changelog.
+func TestA200ThatIsNotAReleaseIsRefusedAndNeverWritten(t *testing.T) {
+	for _, body := range []string{"<html>oops</html>", "[]", `{"body":`} {
 		c, _ := mirror(t, func(w http.ResponseWriter, r *http.Request) {
-			w.Header()["Content-Type"] = []string{ct}
-			if ct == "" {
-				w.Header()["Content-Type"] = nil
-			}
-			_, _ = w.Write([]byte("<html>oops</html>"))
+			_, _ = w.Write([]byte(body))
 		})
 		rq := notesReq(t, c)
 		_, err := (&notesState{}).read(context.Background(), rq, "2.31.0")
 		if !errors.Is(err, ErrNotesUnreachable) {
-			t.Errorf("type %q: err = %v, want ErrNotesUnreachable", ct, err)
+			t.Errorf("body %q: err = %v, want ErrNotesUnreachable", body, err)
 		}
 		if entries, _ := os.ReadDir(rq.dir); len(entries) > 0 {
-			t.Errorf("type %q left %d cache files", ct, len(entries))
+			t.Errorf("body %q left %d cache files", body, len(entries))
 		}
 	}
 }
 
-func TestDeclaredMarkdownAndPlainTextAreAccepted(t *testing.T) {
-	for _, ct := range []string{"text/markdown; charset=utf-8", "text/plain", "TEXT/Markdown"} {
-		c, _ := mirror(t, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", ct)
-			_, _ = w.Write([]byte("# ok"))
-		})
-		if got, err := (&notesState{}).read(context.Background(), notesReq(t, c), "2.31.0"); err != nil || got.Markdown != "# ok" {
-			t.Errorf("type %q: %+v, %v", ct, got, err)
-		}
+func TestTheReleaseBodyIsTheChangelog(t *testing.T) {
+	c, _ := mirror(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(releaseBody("# 新增\n\n- 文件树可调宽\n")))
+	})
+	got, err := (&notesState{}).read(context.Background(), notesReq(t, c), "2.31.0")
+	if err != nil || got.Markdown != "# 新增\n\n- 文件树可调宽\n" {
+		t.Errorf("read = %+v, %v", got, err)
 	}
 }
 

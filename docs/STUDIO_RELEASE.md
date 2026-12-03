@@ -125,14 +125,42 @@ Every website build synchronizes missing published Studio releases before render
 - 默认分支的 `pages.yml` 仅注册触发参数，在 `studio` 上运行会失败。
 - 接入时先部署官网变更，再合并 Studio 调用方。
 
+### Local release / 本地发布
+
+`scripts/publish-studio.ps1 X.Y.Z` publishes the build already sitting in `dist/` without the workflow, for a machine that has the signing key but no CI run:
+
+```powershell
+./scripts/publish-studio.ps1 2.62.0                                  # plan only
+./scripts/publish-studio.ps1 2.62.0 -Publish                          # create the release
+```
+
+It prepares and publishes the set in four steps:
+
+- Stages `dist/ReasonixStudio-*` into `dist/release`, dropping `.7z`, `.blockmap` and `.minisig` and renaming `x64` to `amd64`.
+- Refuses a set no client can update from, and an installer whose version is not `X.Y.Z`.
+- Signs every staged file with `MINISIGN_PRIVATE_KEY`, verifies each signature, then writes `latest.json` through `desktop/cmd/studio-manifest`.
+- Composes the body from `release-notes/studio/X.Y.Z.md` plus the standing platform notes, and prints the whole plan before anything leaves the machine.
+
+`-BuildMissing` packs the installer and the portable zip from `dist/win-unpacked` first.
+
+Three things differ from the `publish` job, and each is deliberate:
+
+- `latest.json` is a release asset here: there is no R2 mirror to serve it from, and the updater falls back to the release's own copy.
+- The release is never made GitHub latest.
+- The mirror catalog `studio/versions.json` is left to CI.
+
+Tag, asset names and body match, so the version panel treats a locally published release like a CI one.
+
+本地发布与 CI 的差别只有三处：`latest.json` 作为 release 资产上传（本机没有 R2 镜像，客户端会回落到 release 里的这份）、release 不会成为 GitHub latest、镜像目录 `studio/versions.json` 仍由 CI 维护。
+
 ## 4. Verification
 
 | ID | Expected | Command |
 | --- | --- | --- |
 | V1 | The release exists with 25 assets (per-platform packages, `.minisig` files, CLI archives, `SHA256SUMS`; no `latest.json`). A stable tag is not a prerelease and is GitHub latest when it is the highest stable tag; a candidate is a prerelease. | `gh release view studio-vX.Y.Z --json isPrerelease,assets --jq '.isPrerelease, (.assets \| length)'` |
-| V2 | The catalog lists the new version first. | `curl -s https://dl.reasonix.io/studio/versions.json \| jq -r '.versions[0].tag'` |
+| V2 | The release list the version panel reads carries the new version first, and the mirror catalog names it too (installs and withdrawals read the catalog). | `gh release list --limit 5`; `curl -s https://dl.reasonix.io/studio/versions.json \| jq -r '.versions[0].tag'` |
 | V3 | The manifest is served from the mirror, and, once a Studio release is GitHub latest, the path 1.x updaters fall back to answers 404. | `curl -sI https://dl.reasonix.io/studio-vX.Y.Z/latest.json \| head -1`; `curl -sI https://github.com/esengine/DeepSeek-Reasonix/releases/latest/download/latest.json \| head -1` |
-| V4 | The body contains the version notes and the standing install text. | `gh release view studio-vX.Y.Z --json body --jq .body` |
+| V4 | The body is the changelog the version panel shows, and carries the version notes and the standing install text. | `gh release view studio-vX.Y.Z --json body --jq .body` |
 | V5 | The manifest carries both Windows platforms, each resolving to its own installer. | `curl -s https://dl.reasonix.io/studio-vX.Y.Z/latest.json \| jq -r '.platforms["windows-amd64"].url, .platforms["windows-arm64"].url'` |
 | V6 | The arm64 installer is signed, and every PE image in it is ARM64 except the 32-bit `resources/elevate.exe` and uninstaller. | On Windows: `Get-AuthenticodeSignature ReasonixStudio-windows-arm64-installer.exe`, then `node desktop/electron/packaging/pe.js <unpacked-zip-dir> arm64` over the extracted portable zip. |
 | V7 | `windows-install-smoke` ran both legs and `windows-sign-payload` / `windows-sign-installer` each show an amd64 and an arm64 leg. | `gh run view <run> --json jobs --jq '.jobs[] \| select(.name \| test("Windows\|Certum")) \| "\(.name) \(.conclusion)"'` |
@@ -296,8 +324,8 @@ Studio and 1.x signing jobs and smoke tests share the concurrency group `certum-
 
 | R2 path | Owner | Content |
 | --- | --- | --- |
-| `studio/versions.json` | this workflow | Studio catalog, newest first; an entry names its notes object in an optional `notes` field |
-| `studio/notes/X.Y.Z.md` | this workflow | the rendered version notes, immutable; uploaded before the catalog entry that names it |
+| `studio/versions.json` | this workflow | Studio catalog, newest first: installs resolve their manifest here, and it is the only record of a withdrawn release and its reason |
+| `studio/notes/X.Y.Z.md` | this workflow | the rendered version notes, immutable; no client reads them now that the panel shows the release body |
 | `studio-vX.Y.Z/` | this workflow | artifacts, signatures, `latest.json` |
 | `cli/stable/latest.json`, `cli/preview/latest.json` | `cli-pointer` | what `reasonix upgrade` reads through `crash.reasonix.io/v1/cli/releases/<channel>/latest.json`; only ever moves to a newer version |
 | `cli/releases/vX.Y.Z/latest.json` | `cli-pointer` | immutable record of one CLI release; a rerun with different content fails |
@@ -322,7 +350,7 @@ Studio and 1.x signing jobs and smoke tests share the concurrency group `certum-
 
 Linux 验收：CI 与发布流程检查两种包的实际架构、权限与 Go 静态链接；安装测试仅在 `GITHUB_ACTIONS=true` 时运行，覆盖启动、内核通信、第二次启动、重装、正常退出和卸载。UOS／麒麟的具体版本仍需实机验证。
 
-A notes upload that fails does not fail `publish`: the step warns, `::warning::release notes for vX.Y.Z were not uploaded`, and the catalog entry is written without a `notes` field. Run the backfill (section 9) afterwards to attach them.
+A notes upload that fails does not fail `publish`: the step warns, `::warning::release notes for vX.Y.Z were not uploaded`, and the catalog entry is written without a `notes` field. No client shows that gap any more — the version panel reads the release body — so the backfill below is only for the mirror's own record.
 
 ## 9. Backfilling notes
 

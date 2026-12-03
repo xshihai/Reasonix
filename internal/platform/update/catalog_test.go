@@ -20,16 +20,15 @@ func TestStudioCatalogNamesTheStudioLine(t *testing.T) {
 
 // A release listed by one catalog cannot be installed from another, and an
 // Options that omits IndexURL fails only once a user asks for an update. The
-// guard reads this package's own source because the failure mode is a new call
-// site rather than a changed one; desktop/next holds the same guard over the
-// literals written as update.Options there.
+// guard reads this package's own source; desktop/next and appupdate hold the
+// same guard over the literals written there. This package builds none itself
+// any more — the hub reads the release list directly.
 func TestEveryOptionsLiteralSetsIndexURL(t *testing.T) {
 	fset := token.NewFileSet()
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatalf("read package dir: %v", err)
 	}
-	found := 0
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
@@ -49,7 +48,6 @@ func TestEveryOptionsLiteralSetsIndexURL(t *testing.T) {
 			if id, ok := lit.Type.(*ast.Ident); !ok || id.Name != "Options" {
 				return true
 			}
-			found++
 			for _, elt := range lit.Elts {
 				kv, ok := elt.(*ast.KeyValueExpr)
 				if !ok {
@@ -63,7 +61,14 @@ func TestEveryOptionsLiteralSetsIndexURL(t *testing.T) {
 			return true
 		})
 	}
-	if found == 0 {
-		t.Fatal("no Options literal found; this guard is no longer watching anything")
+}
+
+// The hub reads the release list of this repository, so what it offers is what
+// the project publishes: a list assembled anywhere else would offer to update
+// Studio into a different product.
+func TestHubReadsTheProjectReleaseList(t *testing.T) {
+	const prefix = "https://api.github.com/repos/"
+	if !strings.HasPrefix(GitHubReleasesURL, prefix+GitHubRepo+"/") {
+		t.Fatalf("GitHubReleasesURL = %q, want the %s repository", GitHubReleasesURL, GitHubRepo)
 	}
 }

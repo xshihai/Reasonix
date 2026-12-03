@@ -107,8 +107,16 @@ type Status struct {
 // catalog is returned with the status still filled in as far as it got: which
 // version is running is a local fact and must survive a network error.
 func (u *Updater) Check(ctx context.Context) (Status, error) {
-	st := Status{Current: u.opts.Current, Pinned: strings.TrimSpace(u.opts.Pinned)}
 	idx, err := FetchIndex(ctx, u.opts.HTTP, u.opts.IndexURL, u.opts.UserAgent)
+	return statusOf(u.opts.Current, u.opts.Pinned, idx, err)
+}
+
+// statusOf applies the pin rule to one catalog read, so the panel's view and
+// the updater's agree about what is newer and what a pin holds. A read that
+// failed carries the running build alone: that is a local fact, and the whole
+// catalog is the only thing a network error takes away.
+func statusOf(current, pinned string, idx *Index, err error) (Status, error) {
+	st := Status{Current: current, Pinned: strings.TrimSpace(pinned)}
 	if err != nil {
 		return st, err
 	}
