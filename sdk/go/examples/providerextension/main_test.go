@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	extension "github.com/esengine/DeepSeek-Reasonix/sdk/go"
+	extension "github.com/xshihai/Reasonix/sdk/go"
 )
 
 func TestEchoProviderManifestAndCatalog(t *testing.T) {

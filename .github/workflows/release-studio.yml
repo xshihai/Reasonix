@@ -1364,7 +1364,9 @@ jobs:
           APPROVED_SHA: ${{ needs.resolve.outputs.sha }}
         run: |
           set -euo pipefail
-          repo=esengine/DeepSeek-Reasonix
+          # The repository this run belongs to, so a fork publishes its own CLI
+          # tag rather than being refused by a name hard-coded here.
+          repo="$GITHUB_REPOSITORY"
           stable_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
           preview_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview\.(0|[1-9][0-9]*)$'
           tag="v${CLI_VERSION#v}"
@@ -1373,7 +1375,6 @@ jobs:
             exit 0
           fi
           [ "$CLI_PUBLISH_FROZEN" = true ] || { echo "::error::CLI_PUBLISH_FROZEN must be true"; exit 1; }
-          [ "$GITHUB_REPOSITORY" = "$repo" ] || { echo "::error::the release tag identity is only used in $repo"; exit 1; }
           case "$GITHUB_REF" in
             refs/tags/studio-v* | refs/heads/studio) ;;
             *) echo "::error::the release tag identity is only used on a studio tag or the studio branch, not $GITHUB_REF"; exit 1 ;;

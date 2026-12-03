@@ -13,12 +13,12 @@ import (
 )
 
 // publicKey is the minisign public key that desktop release artifacts are signed
-// with. The public half is safe to embed; the private half lives only in CI
-// secrets (generated with `cmd/sign genkey`). Key ID AF12CA46F4A9EBB0. If the
-// signing key is ever rotated, regenerate and update this constant in lockstep
-// with the CI secret.
-const publicKey = `untrusted comment: minisign public key: AF12CA46F4A9EBB0
-RWSw66n0RsoSr6Zhh6qt5YO95YkpCayTOCMFVDNUQSjJYwxoYngNVBSq`
+// with. The public half is safe to embed; the private half lives only in the
+// signing machine's key file (generated with `cmd/sign genkey`). Key ID
+// A2822AAE53903525. If the signing key is ever rotated, regenerate and update
+// this constant in lockstep with the key the release is signed with.
+const publicKey = `untrusted comment: minisign public key: A2822AAE53903525
+RWQlNZBTriqCok5Yr38kdJEIIE4wZOY56mrVP9+ZFAA8KlDB6Fym9TIT`
 
 // Verify reports whether sig (the contents of a .minisig file) is a valid minisign
 // signature of data under the embedded public key. A nil return means the artifact

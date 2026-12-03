@@ -1,6 +1,6 @@
 # Reasonix Extension SDK for Go
 
-Write [Reasonix](https://github.com/esengine/DeepSeek-Reasonix) extensions in
+Write [Reasonix](https://github.com/xshihai/Reasonix) extensions in
 Go. An extension is a small sidecar process speaking **Extension Protocol
 v2** (`reasonix.extension.v2`) over stdio: Reasonix launches it, hands it the
 initialize handshake, and then drives intercepts, event observation,
@@ -11,7 +11,7 @@ The module is **standard library only** — zero dependencies.
 ## Install
 
 ```sh
-go get github.com/esengine/DeepSeek-Reasonix/sdk/go@v1.0.0
+go get github.com/xshihai/Reasonix/sdk/go@v1.0.0
 ```
 
 Requires Go 1.23+. SDK releases use immutable `sdk/go/vX.Y.Z` repository
@@ -29,7 +29,7 @@ import (
 	"encoding/json"
 	"os"
 
-	extension "github.com/esengine/DeepSeek-Reasonix/sdk/go"
+	extension "github.com/xshihai/Reasonix/sdk/go"
 )
 
 type ext struct{}

@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	extension "github.com/esengine/DeepSeek-Reasonix/sdk/go"
+	extension "github.com/xshihai/Reasonix/sdk/go"
 )
 
 type counter struct{}

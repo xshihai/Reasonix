@@ -1,3 +1,3 @@
-module github.com/esengine/DeepSeek-Reasonix/sdk/go
+module github.com/xshihai/Reasonix/sdk/go
 
 go 1.23

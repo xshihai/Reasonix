@@ -153,6 +153,19 @@ Tag, asset names and body match, so the version panel treats a locally published
 
 本地发布与 CI 的差别只有三处：`latest.json` 作为 release 资产上传（本机没有 R2 镜像，客户端会回落到 release 里的这份）、release 不会成为 GitHub latest、镜像目录 `studio/versions.json` 仍由 CI 维护。
 
+### What a local build downloads / 打包要下载什么
+
+electron-builder 不是每次都下载，缺缓存时才下：
+
+- Electron 本体进 `%LOCALAPPDATA%\electron\Cache`，工具进 `%LOCALAPPDATA%\electron-builder\Cache`（`winCodeSign`、`nsis`、`nsis-resources`、`7zip`）。换 Electron 版本才会补一次。
+- 网络不稳时可以给镜像，跑一次之后缓存就齐了：`$env:ELECTRON_MIRROR = 'https://npmmirror.com/mirrors/electron/'`、`$env:ELECTRON_BUILDER_BINARIES_MIRROR = 'https://npmmirror.com/mirrors/electron-builder-binaries/'`。
+- 完全离线时自己下 Electron 包解压，然后把目录指过去：`electron-builder --dir --x64 --config.electronDist=D:\electron-dist\45.2.3`。
+
+要手动下的话，对应 `desktop/electron/package.json` 里钉的版本：
+
+- Electron 45.2.3（win x64）：`https://github.com/electron/electron/releases/download/v45.2.3/electron-v45.2.3-win32-x64.zip`，镜像同路径 `https://npmmirror.com/mirrors/electron/45.2.3/electron-v45.2.3-win32-x64.zip`。
+- builder 工具：`https://github.com/electron-userland/electron-builder-binaries/releases/download/<label>/<label>.7z`，例如 `winCodeSign-2.6.0`、`nsis-3.0.4.1`、`nsis-resources-3.4.1`。
+
 ## 4. Verification
 
 | ID | Expected | Command |
