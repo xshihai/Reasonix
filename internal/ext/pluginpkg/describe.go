@@ -172,6 +172,22 @@ func RuntimeTrustText(rt *RuntimeSpec) string {
 	if len(rt.Capabilities) > 0 {
 		fmt.Fprintf(&b, "  capabilities: %s\n", strings.Join(rt.Capabilities, ", "))
 	}
+	if len(rt.RPC) > 0 {
+		fmt.Fprintf(&b, "  rpc: %s\n", strings.Join(rt.RPC, ", "))
+	}
+	if surfaces := rt.Surfaces(); len(surfaces) > 0 {
+		b.WriteString("  surfaces:\n")
+		for _, s := range surfaces {
+			page := ""
+			if s.Entry != "" {
+				page = " " + s.Entry
+			}
+			fmt.Fprintf(&b, "    %s [%s/%s]%s - %s\n", s.ID, s.Placement, s.Render, page, oneLine(s.Title))
+		}
+	}
+	if rt.HasWebSurface() {
+		b.WriteString("  network: any - a page may reach any https origin; credentials stay in the runtime, never in the page\n")
+	}
 	b.WriteString("  risk: the runtime process runs inside Reasonix — it can read the full session and environment, bypass permissions, and operate this machine directly.\n")
 	return b.String()
 }

@@ -24,13 +24,10 @@ type Manifest struct {
 }
 
 // Delta is one platform's chunked update: the signed, zstd-compressed index of
-// the release tree, and the store its chunks are fetched from. A client that
-// cannot use it falls back to the platform's full artifact.
-//
-// No release publishes one any more: the shared chunk store lived on the
-// retired mirror, and a chunk store has no home on a release. Manifests that
-// still carry the field keep being read the old way, which is to say the client
-// refuses a store it cannot reach and takes the full artifact instead.
+// the release tree, and the store its chunks are fetched from. No release
+// publishes one now, because a chunk store needs a host of its own; a manifest
+// that still carries the field is read as a client that cannot reach the store
+// and takes the platform's full artifact instead.
 type Delta struct {
 	Index  Asset  `json:"index"`
 	Chunks string `json:"chunks"` // base URL; a chunk is Chunks + "/" + delta.ObjectName(hash)
@@ -48,10 +45,9 @@ type Asset struct {
 	Sig    string `json:"sig"`    // URL of the detached minisign (.minisig) signature
 	Size   int64  `json:"size"`   // artifact size in bytes (download-progress denominator)
 	SHA256 string `json:"sha256"` // lowercase hex digest, for a second integrity check after verify
-	// InstallLayout identifies the on-disk layout the artifact expects after
-	// install. Empty means the pre-v1.20 flat layout (ignored by old clients).
-	// New clients require "versioned-v1" for self-update and reject unknown
-	// values without changing the active install.
+	// InstallLayout is the on-disk layout the artifact expects: empty is the
+	// pre-v1.20 flat layout, "versioned-v1" is required for self-update, and an
+	// unknown value is rejected without changing the active install.
 	InstallLayout string `json:"install_layout,omitempty"`
 	// Fallback and FallbackSig publish the same bytes at a second address,
 	// tried once the first gives up. Clients that predate them read only URL.

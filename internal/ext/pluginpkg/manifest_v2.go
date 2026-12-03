@@ -212,6 +212,11 @@ func parseNativeV2(b []byte, root, apiVersion string) (Package, []string, error)
 	if err != nil {
 		return Package{}, warnings, err
 	}
+	entryWarnings, err := checkSurfaceEntries(root, manifest.Runtime)
+	warnings = append(warnings, entryWarnings...)
+	if err != nil {
+		return Package{}, warnings, err
+	}
 	pkg := Package{Root: root, ManifestKind: "reasonix", Manifest: manifest}
 	pkg.skills = pkg.scanSkills()
 	pkg.Compatibility = compatibilityFor(pkg, nil)

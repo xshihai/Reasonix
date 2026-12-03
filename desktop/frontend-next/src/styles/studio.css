@@ -577,10 +577,7 @@ body { background: var(--page) !important; }
 .turn-rule { margin: 32px 0 20px; border: 0; border-top: 1px solid var(--border); }
 .chunk:first-child > .turn-rule:first-child { display: none; }
 .say { color: var(--text); }
-.call,
-.apv,
-.ask,
-.receipt,
+.call, .apv, .ask, .receipt,
 .notice { background: var(--surface); border-color: var(--hair); box-shadow: none; }
 .call:hover { background: var(--raised); border-color: var(--border); }
 .flow .call { gap: 13px; }

@@ -74,13 +74,11 @@ func AcceleratedURLs(raw string) []string {
 	return []string{candidate.String()}
 }
 
-// Accelerated returns c sending GitHub requests through the chosen mirror. It
-// returns c unchanged for a direct route, so a caller can hand it in without
-// knowing whether a mirror is configured.
-//
-// The mirror is a third party, so the request it receives carries no
-// credentials: a GitHub API read may be authenticated, and a proxy has no
-// business seeing the token.
+// Accelerated returns c sending GitHub requests through the chosen mirror, and
+// c unchanged for a direct route, so a caller can hand it in without knowing
+// whether a mirror is configured. The mirror is a third party: the request it
+// receives carries no credentials, because a proxy has no business seeing a
+// token a GitHub read may need.
 func Accelerated(c *http.Client) *http.Client {
 	if acceleratorPrefix() == "" {
 		return c

@@ -155,9 +155,8 @@ func releaseManifest(r githubRelease) string {
 }
 
 // withdrawnMarker is how a release is pulled now that no catalog carries the
-// record: an HTML comment in the body. It renders as nothing on the release
-// page, and it travels in the release list every client already reads, so
-// withdrawing is one edit and costs the reader no extra request.
+// record: an HTML comment in the body. It renders as nothing, and it travels in
+// the release list every client already reads, so withdrawing is one edit.
 //
 //	<!-- reasonix:withdrawn reason="blank window on a fresh folder" -->
 var withdrawnMarker = regexp.MustCompile(`(?i)<!--\s*reasonix:withdrawn(?:\s+reason="([^"]*)")?\s*-->`)

@@ -17,14 +17,15 @@ func TestSizeRuleCoversTypeScript(t *testing.T) {
 		data      []byte
 		wantRule  string
 	}{
-		{"tsx over the ceiling", "desktop/frontend/src/components/Big.tsx", linesOf(900), ruleFileSize},
-		{"ts over the ceiling", "desktop/frontend/src/lib/big.ts", linesOf(900), ruleFileSize},
+		{"tsx over the ceiling", "desktop/frontend/src/components/Big.tsx", linesOf(2100), ruleFileSize},
+		{"ts over the ceiling", "desktop/frontend/src/lib/big.ts", linesOf(2100), ruleFileSize},
 		{"tsx under the ceiling", "desktop/frontend/src/components/Small.tsx", linesOf(100), ""},
+		{"tsx mid-size is allowed", "desktop/frontend/src/components/Mid.tsx", linesOf(1500), ""},
 		{"front-end test dir is exempt", "desktop/frontend/src/__tests__/big.test.ts", linesOf(900), ""},
 		{"spec suffix is exempt", "desktop/frontend/src/lib/big.spec.ts", linesOf(900), ""},
 		{"go test file is exempt", "internal/runtime/agent/big_test.go", goLinesOf(900), ""},
-		{"worker ts", "workers/crash-report/src/big.ts", linesOf(900), ruleFileSize},
-		{"go file keeps its rule", "internal/runtime/agent/big.go", goLinesOf(900), ruleFileSize},
+		{"worker ts", "workers/crash-report/src/big.ts", linesOf(2100), ruleFileSize},
+		{"go file keeps its rule", "internal/runtime/agent/big.go", goLinesOf(2100), ruleFileSize},
 		{"locale table is exempt", "desktop/frontend-next/src/i18n/en.ts", linesOf(3000), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

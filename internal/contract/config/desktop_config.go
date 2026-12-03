@@ -130,9 +130,8 @@ type DesktopConfig struct {
 	PinnedVersion           string   `toml:"pinned_version"`     // release pinned by a rollback; empty follows the channel
 	UpdateMode              string   `toml:"update_mode"`        // manual (default) | notify | download; user file only
 	// UpdateAccel is the mirror update traffic travels through: a host from
-	// UpdateAccelHosts, or "none" for a direct route. Empty reads as the
-	// default. It is a user file setting; no project may choose where an update
-	// is fetched from.
+	// UpdateAccelHosts, or "none" for direct. User file only; no project may
+	// choose where an update is fetched from.
 	UpdateAccel string           `toml:"update_accel"`
 	Appearance  AppearanceConfig `toml:"appearance"`
 }

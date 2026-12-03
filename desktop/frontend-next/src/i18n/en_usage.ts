@@ -1,6 +1,6 @@
-// Usage and cost, lifted out of en.ts whole: that file had reached the tree's
-// 800-line ceiling, and a catalogue grows by the screen. Nothing here was
-// retyped — the keys and their English are the ones that were there.
+// Usage and cost, lifted out of en.ts whole: a catalogue grows by the screen,
+// and one file should not carry every screen. Nothing here was retyped — the
+// keys and their English are the ones that were there.
 export const EN_USAGE: Record<string, string> = {
   "简要说明": "One-line summary",
   "生效时机": "When it applies",

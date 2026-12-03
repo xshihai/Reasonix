@@ -134,6 +134,20 @@ Every website build synchronizes missing published Studio releases before render
 ./scripts/publish-studio.ps1 2.62.0 -Publish                          # create the release
 ```
 
+It can also be started with no arguments at all — double-clicked, or right-click → Run with PowerShell.
+
+That run packs the working tree: it asks for the version (the newest `studio-v*` tag is the default), warns when HEAD is not that tag or the tree is dirty, and never uploads anything — a release is a claim about a commit, so it stages the set and prints the two commands that publish it.
+
+Three details make it work: the file is UTF-8 **with a BOM** and carries no `#Requires` line, so Windows PowerShell 5.1 can parse it and hands the run to `pwsh` 7 instead of aborting.
+
+A run with no parameters waits for Enter before the window closes, so an error stays readable, and the signing key is checked before the build rather than after it.
+
+Keep the BOM when editing — without it 5.1 fails on the Chinese strings before any of this runs.
+
+A window started that way has no environment, so the signing key is read from `%USERPROFILE%\.reasonix\studio-signing` (`reasonix.key` and `password.txt`, what `go run ./cmd/sign genkey` writes) whenever `MINISIGN_PRIVATE_KEY` is unset.
+
+The public key beside it is checked against the ID pinned in `internal/platform/update/verify.go` before anything is signed. `GH_TOKEN` still has to be set for the upload itself, which is why a bare run never uploads.
+
 It prepares and publishes the set in four steps:
 
 - Stages `dist/ReasonixStudio-*` into `dist/release`, dropping `.7z`, `.blockmap` and `.minisig` and renaming `x64` to `amd64`.
@@ -159,6 +173,12 @@ Tag, asset names and body match, so the version panel treats a locally published
 本地发布与 CI 的差别只有两处：release 不会成为 GitHub latest、`studio-catalog` release 上的回滚目录仍由 CI 维护。`latest.json` 两处都作为 release 资产上传——已经没有镜像可以代为提供。
 
 ### What a local build downloads / 打包要下载什么
+
+`build:host` 编译前会先取下钉住的 CUA 驱动（`trycua/cua` 的 `cua-driver-rs-v0.34.1`，Windows 上约 35 MB），它进 `desktop/electron/bin/cua-driver.exe`，再由 `extraResources` 原样进包。这段下载在 GitHub 慢的地方就是整个构建，也是以前本地包不带计算机使用能力的唯一原因。
+
+- 走加速：`$env:REASONIX_GH_PROXY = 'https://v4.gh-proxy.org/'`（脚本默认就用这个），设成 `none` 则直连。
+- 代理无法投毒：压缩包按 `internal/platform/computer/cua-driver.lock.json` 里的 SHA-256 校验，不一致直接失败。
+- 下过就不重复下：`bin/cua-driver.stamp` 记着产物名和摘要，匹配即跳过——以前每次 `build:host` 都重下一遍，所以一次网络抖动会让之后每次构建都退回“无驱动”的老路。
 
 electron-builder 不是每次都下载，缺缓存时才下：
 

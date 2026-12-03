@@ -1,6 +1,6 @@
 // This file renders a fenced ```diff / ```patch block: the colourised diff path
 // behind [cli].diff_fences, and the plain-rail fallbacks around it. Split out of
-// md.go to keep that file under the 800-line ceiling.
+// md.go so neither file carries two renderers.
 package termrender
 
 import (

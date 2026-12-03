@@ -2,15 +2,17 @@ name: Release Studio
 run-name: Release Studio ${{ inputs.tag || github.ref_name }}
 
 # The only release line this branch publishes. It has its own tag namespace
-# (studio-v*), its own environment gate, and its own rollback catalog at
-# dl.reasonix.io/studio/versions.json.
+# (studio-v*), its own environment gate, and its own rollback catalog — the
+# versions.json asset on the `studio-catalog` release. There is no mirror any
+# more: every file a client reads is a release asset, which is also why the job
+# below publishes that catalog after the artifacts.
 #
-# What it must never touch: the root dl.reasonix.io/versions.json, which is the
-# desktop line's catalog. Studio artifacts land under the tag prefix, which
-# cannot collide because the tag name itself differs. The highest stable tag
-# is the repository's GitHub latest and a candidate is a prerelease; the GitHub
-# release carries no root latest.json, because the 1.x updaters' last-resort
-# URL is releases/latest/download/latest.json and must keep answering 404.
+# What it must never touch: the repository's GitHub latest. Studio artifacts land
+# under the tag prefix, which cannot collide because the tag name itself differs.
+# The highest stable tag is the repository's GitHub latest and a candidate is a
+# prerelease; the GitHub release carries no root latest.json, because the 1.x
+# updaters' last-resort URL is releases/latest/download/latest.json and must keep
+# answering 404.
 #
 # Windows artifacts are Authenticode-signed with a Certum SimplySign cloud
 # certificate in two stages: every PE file in the application tree, then the

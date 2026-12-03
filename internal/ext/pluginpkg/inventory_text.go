@@ -96,7 +96,24 @@ func (rt *RuntimeSpec) Display() *RuntimeSpec {
 	c := *rt
 	c.Command, c.Args = textutil.ShownLocator(rt.Command), shownLocators(rt.Args)
 	c.Intercepts, c.Replaces, c.Capabilities = DisplayIdentities(rt.Intercepts), DisplayIdentities(rt.Replaces), DisplayIdentities(rt.Capabilities)
+	c.RPC = DisplayIdentities(rt.RPC)
+	c.UI = rt.UI.display()
 	return &c
+}
+
+// display sanitizes manifest-authored surface fields: they are printed in a
+// terminal and an identity column, so control bytes never reach either.
+func (ui *RuntimeUI) display() *RuntimeUI {
+	if ui == nil {
+		return nil
+	}
+	out := &RuntimeUI{Surfaces: make([]UISurface, len(ui.Surfaces))}
+	for i, s := range ui.Surfaces {
+		s.ID, s.Title = textutil.ShownIdentity(s.ID), textutil.ShownProse(s.Title)
+		s.Entry, s.Icon = textutil.ShownLocator(s.Entry), textutil.ShownIdentity(s.Icon)
+		out.Surfaces[i] = s
+	}
+	return out
 }
 
 // DisplayIdentities bounds a list of names written from package content.

@@ -57,6 +57,12 @@ type RuntimeSpec struct {
 	// here, not only at initialize, so an install plan can show them and the
 	// host knows their schemas before the process starts.
 	Tools []RuntimeTool `json:"tools,omitempty"`
+	// RPC lists the methods a page or view may call through the host broker.
+	// Anything absent is refused whatever the runtime implements, so the list
+	// is the caller-facing contract, not a hint.
+	RPC []string `json:"rpc,omitempty"`
+	// UI declares the surfaces this runtime adds to Studio.
+	UI *RuntimeUI `json:"ui,omitempty"`
 }
 
 // ToolNames lists the tools this runtime declares, in manifest order.
@@ -379,7 +385,9 @@ var runtimeNamedSlots = map[string]bool{
 	"frontend_events":   true,
 }
 
-var runtimeCapabilities = []string{"interceptors", "strategies", "providers", "ui", "tools", "session.read", "session.submit"}
+// secrets is a storage right, not a data path: it lets the runtime ask the host
+// to hold a per-user credential that a page never sees.
+var runtimeCapabilities = []string{"interceptors", "strategies", "providers", "ui", "tools", "secrets", "session.read", "session.submit"}
 
 var runtimeToolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,48}$`)
 
@@ -503,6 +511,9 @@ func parseV1Runtime(raw json.RawMessage) (*RuntimeSpec, error) {
 		}
 	}
 	if err := validateRuntimeTools(&rt); err != nil {
+		return nil, err
+	}
+	if err := validateRuntimeUI(&rt); err != nil {
 		return nil, err
 	}
 	return &rt, nil
