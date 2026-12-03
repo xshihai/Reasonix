@@ -114,22 +114,27 @@ type DesktopConfig struct {
 	// Tray is auto|off. It is not a second close_behavior: with no status
 	// icon there is no way back to a hidden window, so off also means the
 	// close button quits whatever close_behavior says.
-	Tray                    string           `toml:"tray"`
-	DisplayMode             string           `toml:"display_mode"`               // standard|compact (legacy "minimal" maps to compact); transcript display mode
-	StatusBarStyle          string           `toml:"status_bar_style"`           // icon|text; desktop status bar metric labels
-	StatusBarItems          []string         `toml:"status_bar_items"`           // ordered visible desktop status bar items
-	DefaultToolApprovalMode string           `toml:"default_tool_approval_mode"` // ask|auto|yolo; empty follows the sandbox claim and folder trust
-	CheckUpdates            *bool            `toml:"check_updates"`              // startup update checks; nil keeps the default enabled
-	UpdateChannel           string           `toml:"update_channel"`             // legacy: read for compatibility, never written back
-	Telemetry               *bool            `toml:"telemetry"`                  // anonymous daily ping, scrubbed native crash diagnostics, per-package market install counts (anonymous, no content); nil = enabled
-	Metrics                 *bool            `toml:"metrics"`                    // aggregate desktop metrics (anonymous signal/bucket counts, lifecycle health) and per-package market install counts (anonymous, no content); nil = enabled
-	ProviderAccess          []string         `toml:"provider_access"`            // desktop-only list of provider entries shown in Settings > Model > Access
-	ExpandThinking          bool             `toml:"expand_thinking"`            // deprecated compatibility alias: true maps to auto
-	ReasoningDisplayMode    string           `toml:"reasoning_display_mode"`
-	ConversationWidth       string           `toml:"conversation_width"` // standard|full|full-all|custom; custom uses appearance.width_percent; empty = standard
-	PinnedVersion           string           `toml:"pinned_version"`     // release pinned by a rollback; empty follows the channel
-	UpdateMode              string           `toml:"update_mode"`        // manual (default) | notify | download; user file only
-	Appearance              AppearanceConfig `toml:"appearance"`
+	Tray                    string   `toml:"tray"`
+	DisplayMode             string   `toml:"display_mode"`               // standard|compact (legacy "minimal" maps to compact); transcript display mode
+	StatusBarStyle          string   `toml:"status_bar_style"`           // icon|text; desktop status bar metric labels
+	StatusBarItems          []string `toml:"status_bar_items"`           // ordered visible desktop status bar items
+	DefaultToolApprovalMode string   `toml:"default_tool_approval_mode"` // ask|auto|yolo; empty follows the sandbox claim and folder trust
+	CheckUpdates            *bool    `toml:"check_updates"`              // startup update checks; nil keeps the default enabled
+	UpdateChannel           string   `toml:"update_channel"`             // legacy: read for compatibility, never written back
+	Telemetry               *bool    `toml:"telemetry"`                  // anonymous daily ping, scrubbed native crash diagnostics, per-package market install counts (anonymous, no content); nil = enabled
+	Metrics                 *bool    `toml:"metrics"`                    // aggregate desktop metrics (anonymous signal/bucket counts, lifecycle health) and per-package market install counts (anonymous, no content); nil = enabled
+	ProviderAccess          []string `toml:"provider_access"`            // desktop-only list of provider entries shown in Settings > Model > Access
+	ExpandThinking          bool     `toml:"expand_thinking"`            // deprecated compatibility alias: true maps to auto
+	ReasoningDisplayMode    string   `toml:"reasoning_display_mode"`
+	ConversationWidth       string   `toml:"conversation_width"` // standard|full|full-all|custom; custom uses appearance.width_percent; empty = standard
+	PinnedVersion           string   `toml:"pinned_version"`     // release pinned by a rollback; empty follows the channel
+	UpdateMode              string   `toml:"update_mode"`        // manual (default) | notify | download; user file only
+	// UpdateAccel is the mirror update traffic travels through: a host from
+	// UpdateAccelHosts, or "none" for a direct route. Empty reads as the
+	// default. It is a user file setting; no project may choose where an update
+	// is fetched from.
+	UpdateAccel string           `toml:"update_accel"`
+	Appearance  AppearanceConfig `toml:"appearance"`
 }
 
 // The interface scale's one declared range: the save clamp, the range the page

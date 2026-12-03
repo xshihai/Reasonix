@@ -61,7 +61,7 @@ Jobs in the run:
 | `windows-sign-installer` | One leg per architecture, run one after the other. Requires both packages to hash to the checked values, signs the installer, verifies its signature, and outputs the signed installer's SHA-256. Opens no archive. | shared concurrency group `certum-signing`, environment `studio-release` |
 | `windows-install-smoke` | Runs `scripts/install-smoke.ps1` (the script pull requests run against the unsigned installer) with each architecture's installer on a runner of that architecture: silent per-user install, waits for the files to settle, checks the installed tree (the declared PE set, every image's architecture, the shell's own architecture, the kernel starting) and uninstalls. Holds no secrets and no environment. | `publish` waits for it |
 | `cli` | Builds `reasonix` archives for six OS/arch targets plus `SHA256SUMS`. | fails on a missing archive |
-| `publish` | Renders the notes with their authors, minisigns, writes `latest.json`, creates the GitHub release (a stable tag is GitHub latest only when it is the highest stable `studio-v*` tag; a candidate is a prerelease), mirrors to R2. `latest.json` goes to R2 only, never to the GitHub release. | environment `studio-release`; skipped unless `windows-install-smoke` and all four Windows signing jobs (every leg) succeeded, or signing is off (the smoke still runs); an unresolved `#N` stops it before signing |
+| `publish` | Renders the notes with their authors, minisigns, writes `latest.json`, creates the GitHub release (a stable tag is GitHub latest only when it is the highest stable `studio-v*` tag; a candidate is a prerelease), and republishes the rollback catalog on the `studio-catalog` release. `latest.json` ships as a release asset: it is the only place a client reads it. | environment `studio-release`; skipped unless `windows-install-smoke` and all four Windows signing jobs (every leg) succeeded, or signing is off (the smoke still runs); an unresolved `#N` stops it before signing |
 | `website` | Dispatches the `website` branch's Pages workflow after a stable publication, and waits for that deployment. / 正式版发布后触发 `website` 分支的官网工作流，并等待该次部署完成。 | official repository, stable releases only; requested version must appear in the generated changelog / 仅官方仓库正式版；生成的日志必须包含本次发布版本 |
 | `cli-gate` | Only with `STUDIO_PUBLISHES_CLI=true`. Requires `CLI_PUBLISH_FROZEN=true`. Checks out nothing and reads no secret. | fails while 1.x is not frozen, and then no other CLI job runs |
 | `cli-tag` | Only with `STUDIO_PUBLISHES_CLI=true`. For a stable or `-preview.N` version, creates the tag `vX.Y.Z` on the studio commit with the release tag identity (`RELEASE_TAG_TOKEN`, see below); an existing tag on that commit is kept, one elsewhere fails. | environment `studio-release`; runs after `publish` and `cli-gate`; checks out nothing, one inline step reads the token |
@@ -147,15 +147,16 @@ electron-builder copies the kernel in `desktop/electron/bin` instead of building
 
 After the plan is printed the script asks once whether to publish; the default answer is no, and `-NoPublish` skips the question. Answering yes needs `GH_TOKEN` in the shell, which is why it is checked before the prompt rather than after.
 
-Three things differ from the `publish` job, and each is deliberate:
+Two things differ from the `publish` job, and each is deliberate:
 
-- `latest.json` is a release asset here: there is no R2 mirror to serve it from, and the updater falls back to the release's own copy.
 - The release is never made GitHub latest.
-- The mirror catalog `studio/versions.json` is left to CI.
+- The rollback catalog on the `studio-catalog` release is left to CI.
+
+`latest.json` is a release asset in both places: there is no mirror to serve it from any more.
 
 Tag, asset names and body match, so the version panel treats a locally published release like a CI one.
 
-本地发布与 CI 的差别只有三处：`latest.json` 作为 release 资产上传（本机没有 R2 镜像，客户端会回落到 release 里的这份）、release 不会成为 GitHub latest、镜像目录 `studio/versions.json` 仍由 CI 维护。
+本地发布与 CI 的差别只有两处：release 不会成为 GitHub latest、`studio-catalog` release 上的回滚目录仍由 CI 维护。`latest.json` 两处都作为 release 资产上传——已经没有镜像可以代为提供。
 
 ### What a local build downloads / 打包要下载什么
 
@@ -174,11 +175,11 @@ electron-builder 不是每次都下载，缺缓存时才下：
 
 | ID | Expected | Command |
 | --- | --- | --- |
-| V1 | The release exists with 25 assets (per-platform packages, `.minisig` files, CLI archives, `SHA256SUMS`; no `latest.json`). A stable tag is not a prerelease and is GitHub latest when it is the highest stable tag; a candidate is a prerelease. | `gh release view studio-vX.Y.Z --json isPrerelease,assets --jq '.isPrerelease, (.assets \| length)'` |
-| V2 | The release list the version panel reads carries the new version first, and the mirror catalog names it too (installs and withdrawals read the catalog). | `gh release list --limit 5`; `curl -s https://dl.reasonix.io/studio/versions.json \| jq -r '.versions[0].tag'` |
-| V3 | The manifest is served from the mirror, and, once a Studio release is GitHub latest, the path 1.x updaters fall back to answers 404. | `curl -sI https://dl.reasonix.io/studio-vX.Y.Z/latest.json \| head -1`; `curl -sI https://github.com/esengine/DeepSeek-Reasonix/releases/latest/download/latest.json \| head -1` |
+| V1 | The release exists with 26 assets (per-platform packages, `.minisig` files, CLI archives, `SHA256SUMS`, `latest.json`). A stable tag is not a prerelease and is GitHub latest when it is the highest stable tag; a candidate is a prerelease. | `gh release view studio-vX.Y.Z --json isPrerelease,assets --jq '.isPrerelease, (.assets \| length)'` |
+| V2 | The release list the version panel reads carries the new version first, and the `studio-catalog` release names it too (installs and withdrawals read the catalog). | `gh release list --limit 5`; `gh release download studio-catalog --pattern versions.json -O - \| jq -r '.versions[0].tag'` |
+| V3 | The manifest ships as a release asset, so a client resolves a version from the release itself. | `gh release view studio-vX.Y.Z --json assets --jq '.assets[].name \| select(. == "latest.json")'` |
 | V4 | The body is the changelog the version panel shows, and carries the version notes and the standing install text. | `gh release view studio-vX.Y.Z --json body --jq .body` |
-| V5 | The manifest carries both Windows platforms, each resolving to its own installer. | `curl -s https://dl.reasonix.io/studio-vX.Y.Z/latest.json \| jq -r '.platforms["windows-amd64"].url, .platforms["windows-arm64"].url'` |
+| V5 | The manifest carries both Windows platforms, each resolving to its own installer. | `gh release download studio-vX.Y.Z --pattern latest.json -O - \| jq -r '.platforms["windows-amd64"].url, .platforms["windows-arm64"].url'` |
 | V6 | The arm64 installer is signed, and every PE image in it is ARM64 except the 32-bit `resources/elevate.exe` and uninstaller. | On Windows: `Get-AuthenticodeSignature ReasonixStudio-windows-arm64-installer.exe`, then `node desktop/electron/packaging/pe.js <unpacked-zip-dir> arm64` over the extracted portable zip. |
 | V7 | `windows-install-smoke` ran both legs and `windows-sign-payload` / `windows-sign-installer` each show an amd64 and an arm64 leg. | `gh run view <run> --json jobs --jq '.jobs[] \| select(.name \| test("Windows\|Certum")) \| "\(.name) \(.conclusion)"'` |
 | V8 | The `website` jobs succeed and the published version has a complete website changelog. / 官网任务成功，发布版本具有完整更新日志。 | Open `https://reasonix.io/changelog/vX.Y.Z/` and check its title, date and source link. / 核对标题、日期及原文链接。 |

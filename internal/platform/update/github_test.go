@@ -108,9 +108,9 @@ func TestGitHubIndexSaysWhichReleasesCarryNotes(t *testing.T) {
 	}
 }
 
-// A release that ships its own manifest answers with that address; otherwise
-// the mirror publishes it under the release's tag, which is where the catalog
-// has always pointed.
+// A release that ships its own manifest answers with that address; a release
+// that does not ships none, and says so by leaving the field empty rather than
+// naming an address that would 404.
 func TestGitHubIndexNamesEachReleasesManifest(t *testing.T) {
 	rows := ghReleases(`[
 	 {"tag_name":"studio-v2.4.0","assets":[{"name":"latest.json","browser_download_url":"https://github.com/x/releases/download/studio-v2.4.0/latest.json"}]},
@@ -119,8 +119,8 @@ func TestGitHubIndexNamesEachReleasesManifest(t *testing.T) {
 	if got := rows[0].Manifest; got != "https://github.com/x/releases/download/studio-v2.4.0/latest.json" {
 		t.Fatalf("manifest = %q, want the release's own latest.json", got)
 	}
-	if got := rows[1].Manifest; got != StudioMirror+"/studio-v2.3.0/latest.json" {
-		t.Fatalf("manifest = %q, want the mirror copy under the tag", got)
+	if got := rows[1].Manifest; got != "" {
+		t.Fatalf("manifest = %q, want none for a release that published none", got)
 	}
 }
 

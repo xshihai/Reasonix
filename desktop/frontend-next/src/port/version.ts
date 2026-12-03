@@ -27,6 +27,14 @@ export interface WithdrawnNote {
 // anything: notify only reads the catalog and says when a release is newer.
 export type UpdateMode = "manual" | "notify" | "download";
 
+// The mirror update traffic travels through: a host, or "none" for a direct
+// route. options is the menu this build offers, sent by the kernel so the two
+// never disagree about what a user may choose.
+export interface UpdateAccel {
+  accel: string;
+  options: string[];
+}
+
 export interface VersionHub {
   current: string;
   pinned: string;

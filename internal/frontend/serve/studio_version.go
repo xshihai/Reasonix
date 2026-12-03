@@ -21,6 +21,9 @@ const codePinRejected = "studio.pin_rejected"
 // codeUpdateModeInvalid answers a mode this build does not offer.
 const codeUpdateModeInvalid = "studio.update_mode_invalid"
 
+// codeUpdateAccelInvalid answers a mirror this build does not offer.
+const codeUpdateAccelInvalid = "studio.update_accel_invalid"
+
 // The notes route tells three kinds of failure apart: a version that is not a
 // release is the caller's, a release with no notes is the catalog's, and a
 // mirror that cannot be read or answers nonsense is a dependency's.
@@ -39,6 +42,8 @@ func (h *Hub) registerStudioVersionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /studio/pin", h.pinStudioVersion)
 	mux.HandleFunc("GET /studio/update-mode", h.readUpdateMode)
 	mux.HandleFunc("POST /studio/update-mode", h.saveUpdateMode)
+	mux.HandleFunc("GET /studio/update-accel", h.readUpdateAccel)
+	mux.HandleFunc("POST /studio/update-accel", h.saveUpdateAccel)
 	mux.HandleFunc("GET /studio/versions/{version}/notes", h.readStudioNotes)
 }
 
@@ -135,5 +140,38 @@ func (h *Hub) saveUpdateMode(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, codeUpdateModeInvalid, err.Error(), nil)
 	default:
 		saveFailed(w, http.StatusInternalServerError, "studio.update_mode_save_failed", err)
+	}
+}
+
+// readUpdateAccel answers with the chosen mirror and the menu it came from, so a
+// client renders the options this build actually offers rather than its own
+// copy of them.
+func (h *Hub) readUpdateAccel(w http.ResponseWriter, r *http.Request) {
+	if h.opts.Install == nil {
+		refuse(w, http.StatusNotFound, codeNoInstall, "no Studio install was declared for this kernel", nil)
+		return
+	}
+	writeJSON(w, map[string]any{"accel": update.Accelerator(), "options": config.UpdateAccelOptions()})
+}
+
+func (h *Hub) saveUpdateAccel(w http.ResponseWriter, r *http.Request) {
+	if h.opts.Install == nil {
+		refuse(w, http.StatusNotFound, codeNoInstall, "no Studio install was declared for this kernel", nil)
+		return
+	}
+	var req struct {
+		Accel string `json:"accel"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		badBody(w)
+		return
+	}
+	switch err := update.SetAccelerator(req.Accel); {
+	case err == nil:
+		writeJSON(w, map[string]any{"accel": update.Accelerator(), "options": config.UpdateAccelOptions()})
+	case errors.Is(err, config.ErrUpdateAccelInvalid):
+		refuse(w, http.StatusBadRequest, codeUpdateAccelInvalid, err.Error(), nil)
+	default:
+		saveFailed(w, http.StatusInternalServerError, "studio.update_accel_save_failed", err)
 	}
 }

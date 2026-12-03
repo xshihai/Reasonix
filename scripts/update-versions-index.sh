@@ -71,6 +71,7 @@ fi
 printf '%s' "$base" | jq \
   --arg version "$version" \
   --arg tag "$tag" \
+  --arg repo "${GITHUB_REPOSITORY:-xshihai/Reasonix}" \
   --arg channel "$channel" \
   --arg publishedAt "$published_at" \
   --arg notes "$notes" \
@@ -88,7 +89,7 @@ printf '%s' "$base" | jq \
           tag: $tag,
           channel: $channel,
           publishedAt: $publishedAt,
-          manifest: ("https://dl.reasonix.io/" + $tag + "/latest.json"),
+          manifest: ("https://github.com/" + $repo + "/releases/download/" + $tag + "/latest.json"),
         } + (if $notes == "" then {} else {notes: $notes} end)]
       # Existing entries win: unique_by keeps the first of each group, so a
       # rerun cannot rewrite what was already published under that version.

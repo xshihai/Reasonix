@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -181,6 +182,12 @@ func (t Transport) fetchOnce(ctx context.Context, c *http.Client, url string, ma
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return nil, &StatusError{URL: url, Status: resp.Status, Code: resp.StatusCode}
+	}
+	// A mirror that cannot reach GitHub answers 200 with its own error page.
+	// Reading that as an artifact would fail later as a corrupt archive, which
+	// names the wrong problem and hides the route that actually broke.
+	if strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
+		return nil, fmt.Errorf("update: GET %s answered an HTML page, not a release file", url)
 	}
 	if resp.ContentLength > maxBytes {
 		return nil, fmt.Errorf("%w: GET %s declared %d bytes, maximum is %d", ErrTooLarge, url, resp.ContentLength, maxBytes)

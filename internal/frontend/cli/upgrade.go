@@ -23,6 +23,7 @@ import (
 	"reasonix/internal/base/i18n"
 	"reasonix/internal/base/netclient"
 	"reasonix/internal/contract/config"
+	"reasonix/internal/platform/update"
 
 	"github.com/spf13/pflag"
 	"golang.org/x/mod/semver"
@@ -296,9 +297,13 @@ func applyCLIRelease(c *http.Client, rel *ghRelease, cur, latest string) int {
 		return 1
 	}
 
-	// 7. Download archive.
+	// 7. Download archive through the mirror the user chose, falling back to a
+	// direct read. The checksum below still comes from GitHub alone.
 	fmt.Printf(i18n.M.UpgradeDownloadingFmt+"\n", asset.Name, humanSize(asset.Size))
-	archiveData, err := fetchBytesSized(c, asset.BrowserDownloadURL, asset.Size)
+	archiveData, err := fetchBytesSized(update.Accelerated(c), asset.BrowserDownloadURL, asset.Size)
+	if err != nil {
+		archiveData, err = fetchBytesSized(c, asset.BrowserDownloadURL, asset.Size)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s "+i18n.M.UpgradeDownloadFailed+"\n", i18n.M.ErrorPrefix, err)
 		return 1
@@ -410,10 +415,11 @@ func isExpectedCLIAssetURL(raw, tag, name string) bool {
 		parsed.Fragment == ""
 }
 
-// cliUpgradeHosts is where a published CLI release is served from. It is this
-// command's own trust decision; see releaseasset.officialHosts for why the two
-// identical lists are not one.
-var cliUpgradeHosts = []string{"github.com", ".githubusercontent.com"}
+// cliUpgradeHosts is where a published CLI release is served from, plus the
+// built-in mirrors a failed direct read is retried on. It is this command's own
+// trust decision; see releaseasset.officialHosts for why the two identical
+// lists are not one.
+var cliUpgradeHosts = append([]string{"github.com", ".githubusercontent.com"}, update.AcceleratorHosts()...)
 
 func validCLIAssetSize(size int64) bool {
 	return size > 0 && size <= maxCLIReleaseAssetSize
@@ -539,7 +545,12 @@ func fetchLatestRelease(c *http.Client, channel cliReleaseChannel) (*ghRelease, 
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
-	resp, err := c.Do(req)
+	// The reading leg goes through the mirror the user chose, with a direct read
+	// as the fallback: this is where a CN route fails first.
+	resp, err := update.Accelerated(c).Do(req)
+	if err != nil {
+		resp, err = c.Do(req)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -75,6 +75,9 @@ func renderDesktopSection(b *strings.Builder, c *Config) {
 	if mode := c.chosenUpdateMode(); mode != "" {
 		fmt.Fprintf(b, "update_mode = %q   # desktop: manual does nothing on its own | notify (default) tells you when a release is newer | download also leaves it downloaded and verified; never installs or restarts; user file only\n", mode)
 	}
+	if accel := c.chosenUpdateAccel(); accel != "" {
+		fmt.Fprintf(b, "update_accel = %q   # desktop: mirror update traffic travels through | none for a direct route; user file only\n", accel)
+	}
 	if pinned := c.DesktopPinnedVersion(); pinned != "" {
 		fmt.Fprintf(b, "pinned_version = %q   # desktop: hold this machine on a release; empty follows the catalog\n", pinned)
 	}

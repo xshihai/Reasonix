@@ -41,28 +41,23 @@ jobs:
 
       - name: Update the Studio catalog
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           REASON: ${{ inputs.reason }}
           RESTORE: ${{ inputs.restore }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          HAS_R2: ${{ secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' && secrets.R2_ACCOUNT_ID != '' && secrets.R2_BUCKET != '' }}
         run: |
-          if [ "$HAS_R2" != "true" ]; then
-            echo "::error::R2 credentials are not configured, so the catalog cannot be changed"
-            exit 1
-          fi
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
             echo "::error::version must look like 2.36.0"
             exit 1
           fi
-          aws configure set aws_access_key_id "${{ secrets.R2_ACCESS_KEY_ID }}"
-          aws configure set aws_secret_access_key "${{ secrets.R2_SECRET_ACCESS_KEY }}"
-          aws configure set default.region auto
-          endpoint="https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com"
+          # The catalog is a file on a release of its own, because a release is
+          # the only place this repository serves files from.
+          dir=/tmp/studio-catalog
+          mkdir -p "$dir"
+          gh release download studio-catalog --pattern versions.json --dir "$dir"
+          current="$dir/versions.json"
+          next="$dir/next.json"
           at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          current=/tmp/studio-versions-current.json
-          next=/tmp/studio-versions-next.json
-          aws s3 cp "s3://${R2_BUCKET}/studio/versions.json" "$current" --endpoint-url "$endpoint"
           if [ "$RESTORE" = "true" ]; then
             bash scripts/withdraw-version.sh "$current" --restore "$VERSION" "$at" > "$next"
             jq -e --arg v "$VERSION" '.versions | map(select((.version | ltrimstr("v")) == $v)) | length == 1' "$next" >/dev/null
@@ -70,10 +65,8 @@ jobs:
             bash scripts/withdraw-version.sh "$current" "$VERSION" "$REASON" "$at" > "$next"
             jq -e --arg v "$VERSION" '(.versions | map(select((.version | ltrimstr("v")) == $v)) | length == 0) and (.withdrawn | map(select((.version | ltrimstr("v")) == $v)) | length == 1)' "$next" >/dev/null
           fi
-          aws s3 cp "$next" "s3://${R2_BUCKET}/studio/versions.json" \
-            --endpoint-url "$endpoint" \
-            --content-type "application/json; charset=utf-8" \
-            --cache-control "public, max-age=300, stale-if-error=86400"
+          mv "$next" "$current"
+          gh release upload studio-catalog "$current" --clobber
           echo "Studio catalog updated for $VERSION (restore=$RESTORE)"
 
       - name: Keep the GitHub release off the latest slot

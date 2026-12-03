@@ -89,6 +89,7 @@ var desktopStringMark = map[string]string{
 	"conversation_width":         "full",
 	"pinned_version":             "9.9.9",
 	"update_mode":                "notify",
+	"update_accel":               "v6.gh-proxy.org",
 	"editor":                     "/usr/local/bin/round-trip-editor",
 }
 

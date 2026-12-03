@@ -11,11 +11,11 @@ import (
 	"reasonix/internal/contract/config"
 )
 
-// StudioCatalog is Studio's own rollback catalog, still published by
-// release-studio.yml. Installs resolve every version through it, and the panel
-// reads it for the one thing GitHub cannot say: which releases the publisher
-// pulled. What is published, newest and newer come from the release list.
-const StudioCatalog = StudioMirror + "/studio/versions.json"
+// StudioCatalog is Studio's rollback catalog: the versions the publisher has
+// withdrawn, and the reasons. It rides on a release of its own because the
+// release is the only place this repository publishes files now; what is
+// published, newest and newer come from the release list itself.
+var StudioCatalog = GitHubReleaseFile(catalogTag, "versions.json")
 
 // Install is what a shell knows about itself that the kernel cannot work out.
 // A Go process inside an Electron bundle resolves neither half: os.Executable()
@@ -83,7 +83,16 @@ func readHub(ctx context.Context, in Install) VersionHub {
 		hub.Err, hub.Versions = err.Error(), versionRows(nil, in.Version)
 		return hub.nonNil()
 	}
-	return hubOver(ctx, in, client)
+	hub := hubOver(ctx, in, Accelerated(client))
+	if hub.Err == "" {
+		return hub
+	}
+	// A mirror that does not answer costs the panel the extra read, never the
+	// version list: the same release list is still there on a direct route.
+	if direct := hubOver(ctx, in, client); direct.Err == "" {
+		return direct
+	}
+	return hub
 }
 
 // hubOver is Hub with the route already decided, so a test can answer the

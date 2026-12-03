@@ -426,11 +426,18 @@ func (c *capability) updater(target, cacheDir, kind string) (*update.Updater, er
 	}
 	// Best-effort IPv4 route: a nil fallback just means retries reuse the first.
 	v4, _ := netclient.NewHTTPClient(update.ProxySpec(), netclient.TransportOptions{ForceIPv4: true})
+	// The route the user chose goes first, and the direct one is what a failed
+	// attempt falls back to: a mirror that is down must not stop an update the
+	// machine could have fetched itself.
+	fallback := v4
+	if fallback == nil {
+		fallback = client
+	}
 	return update.New(update.Options{
 		Current:  c.opts.Running,
 		Pinned:   target,
-		HTTP:     client,
-		Fallback: v4,
+		HTTP:     update.Accelerated(client),
+		Fallback: fallback,
 		CacheDir: cacheDir,
 		IndexURL: update.StudioCatalog,
 		Kind:     kind,

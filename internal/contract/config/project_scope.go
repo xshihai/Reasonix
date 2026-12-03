@@ -23,6 +23,7 @@ type heldScope struct {
 	permissions    PermissionsConfig
 	approvalMode   string
 	updateMode     string
+	updateAccel    string
 	autoSubmit     bool
 	writeLease     string
 	planApproval   string
@@ -83,6 +84,7 @@ func holdUserScope(c *Config) heldScope {
 		permissions:     p,
 		approvalMode:    c.Desktop.DefaultToolApprovalMode,
 		updateMode:      c.chosenUpdateMode(),
+		updateAccel:     c.chosenUpdateAccel(),
 		autoSubmit:      c.AutoSubmit,
 		writeLease:      c.Agent.WriteLease,
 		planApproval:    c.Agent.PlanApproval,
@@ -285,6 +287,10 @@ func (h heldScope) narrow(c *Config, r Roots, root string, projectMeta toml.Meta
 		c.ignoreProject("desktop.update_mode", c.Desktop.UpdateMode, ProjectUserOnly)
 	}
 	c.Desktop.UpdateMode = h.updateMode
+	if c.chosenUpdateAccel() != h.updateAccel {
+		c.ignoreProject("desktop.update_accel", c.Desktop.UpdateAccel, ProjectUserOnly)
+	}
+	c.Desktop.UpdateAccel = h.updateAccel
 	if !reflect.DeepEqual(c.Network, h.network) {
 		c.ignoreProject("network", "proxy_mode="+c.Network.ProxyMode, ProjectUserOnly)
 	}

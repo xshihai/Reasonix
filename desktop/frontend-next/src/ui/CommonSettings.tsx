@@ -5,6 +5,7 @@ import { DefaultMode } from "./DefaultMode";
 import { Notifications } from "./Notifications";
 import { SendShortcut } from "./SendShortcut";
 import { ThemeModeRow } from "./ThemeModeRow";
+import { UpdateAccel } from "./UpdateAccel";
 import { UpdateMode } from "./UpdateMode";
 import { SectionCard } from "./SectionCard";
 import { SettingRow } from "./SettingRow";
@@ -40,6 +41,7 @@ export function CommonSettings({ port, homePort, theme, onTheme, look, onLook }:
       <SectionCard title={t("common.start")}>
         <DefaultMode port={port} />
         <UpdateMode port={homePort} />
+        <UpdateAccel port={homePort} />
       </SectionCard>
       <SectionCard title={t("settings.input_and_reminders")}>
         <SettingRow id="language" title={t("common.language")} desc={t("settings.interface_language")}>

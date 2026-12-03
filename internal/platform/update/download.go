@@ -19,6 +19,10 @@ var (
 	// ErrWithdrawn is a release the publisher pulled; naming it in a catalog row
 	// does not make it installable.
 	ErrWithdrawn = errors.New("update: the release was withdrawn")
+	// ErrManifestMismatch is a manifest that names a version other than the one
+	// asked for. It is a source that lies rather than one that is unreachable,
+	// so it is refused instead of being retried on another address.
+	ErrManifestMismatch = errors.New("update: the manifest names another version")
 )
 
 // MaxSignatureSize caps a detached .minisig. A signature is a few hundred bytes;
@@ -50,10 +54,10 @@ func (r Report) phase(name string) {
 }
 
 // ManifestFor resolves a published version to its own immutable manifest. The
-// mirror catalog is tried first, because its rows name <tag>/latest.json and a
-// withdrawn version is refused from there. A version the catalog has not
-// caught up with — it is written after the release is published — resolves
-// from the release itself, so what detection offers can always be installed.
+// catalog is tried first, because a withdrawn version is refused from there and
+// its rows are what a rollback reads. A version the catalog has not caught up
+// with — it is written after the release is published — resolves from the
+// release itself, so what detection offers can always be installed.
 func (u *Updater) ManifestFor(ctx context.Context, version string) (*Manifest, error) {
 	idx, err := FetchIndex(ctx, u.opts.HTTP, u.opts.IndexURL, u.opts.UserAgent)
 	if err == nil {
@@ -61,9 +65,20 @@ func (u *Updater) ManifestFor(ctx context.Context, version string) (*Manifest, e
 			return nil, fmt.Errorf("%w: %s", ErrWithdrawn, w.Version)
 		}
 		for _, e := range idx.Versions {
-			if SameVersion(e.Version, version) {
-				return u.fetchManifest(ctx, e.Manifest, version)
+			if !SameVersion(e.Version, version) {
+				continue
 			}
+			// A row published against a mirror that no longer answers must not
+			// hide the copy the release itself carries; a row that names a
+			// different release is refused where it stands.
+			m, err := u.fetchManifest(ctx, e.Manifest, version)
+			if err == nil {
+				return m, nil
+			}
+			if errors.Is(err, ErrManifestMismatch) {
+				return nil, err
+			}
+			break
 		}
 	}
 	return u.manifestFromRelease(ctx, version)
@@ -71,30 +86,53 @@ func (u *Updater) ManifestFor(ctx context.Context, version string) (*Manifest, e
 
 // fetchManifest reads one immutable manifest and holds it to the version the
 // caller picked: a mis-published row would otherwise install a build nobody
-// chose from the list.
+// chose from the list. A direct read that fails is retried on the fallback
+// route, which is where the built-in mirrors are.
 func (u *Updater) fetchManifest(ctx context.Context, address, version string) (*Manifest, error) {
+	if strings.TrimSpace(address) == "" {
+		return nil, fmt.Errorf("update: %s published no %s", version, manifestAsset)
+	}
 	m, err := FetchManifestAt(ctx, u.opts.HTTP, address, u.opts.UserAgent)
+	if err != nil && u.opts.Fallback != nil && ctx.Err() == nil {
+		m, err = FetchManifestAt(ctx, u.opts.Fallback, address, u.opts.UserAgent)
+	}
 	if err != nil {
 		return nil, err
 	}
 	if !SameVersion(m.Version, version) {
-		return nil, fmt.Errorf("update: %s resolves to a manifest for %s", version, m.Version)
+		return nil, fmt.Errorf("%w: %s resolves to a manifest for %s", ErrManifestMismatch, version, m.Version)
 	}
 	return m, nil
 }
 
-// manifestFromRelease resolves a version through its own release, whose assets
-// either carry the manifest or name the mirror copy under the release's tag.
-// Withdrawal is not judged here: it is the catalog's record, and a version the
-// catalog calls pulled was refused above.
+// releaseByTag reads one release, over the fallback route when the first read
+// failed. It is how a version the catalog does not list still resolves.
+func (u *Updater) releaseByTag(ctx context.Context, tag string) (githubRelease, error) {
+	r, err := fetchRelease(ctx, u.opts.HTTP, tag, u.opts.UserAgent)
+	if err != nil && u.opts.Fallback != nil && ctx.Err() == nil {
+		r, err = fetchRelease(ctx, u.opts.Fallback, tag, u.opts.UserAgent)
+	}
+	return r, err
+}
+
+// manifestFromRelease resolves a version through its own release, which carries
+// the manifest as an asset. A release the publisher pulled in its body is
+// refused here too: the catalog is one record of that, and the body is the one
+// that survives the catalog being unreachable.
 func (u *Updater) manifestFromRelease(ctx context.Context, version string) (*Manifest, error) {
 	key, err := notesVersion(version)
 	if err != nil {
-		return nil, fmt.Errorf("update: %s is not in the published catalog", version)
+		return nil, fmt.Errorf("update: %s is not a release version", version)
 	}
-	r, err := fetchRelease(ctx, u.opts.HTTP, studioTagPrefix+key, u.opts.UserAgent)
+	r, err := u.releaseByTag(ctx, studioTagPrefix+key)
 	if err != nil {
-		return nil, fmt.Errorf("update: %s is not in the published catalog: %w", version, err)
+		return nil, fmt.Errorf("update: %s is not a published release: %w", version, err)
+	}
+	if reason, pulled := withdrawalReason(r.Body); pulled {
+		if reason != "" {
+			return nil, fmt.Errorf("%w: %s (%s)", ErrWithdrawn, version, reason)
+		}
+		return nil, fmt.Errorf("%w: %s", ErrWithdrawn, version)
 	}
 	return u.fetchManifest(ctx, releaseManifest(r), version)
 }

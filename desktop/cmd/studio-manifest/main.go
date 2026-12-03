@@ -27,20 +27,18 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: studio-manifest <dir> <version> <tag> [delta-dir]")
 		os.Exit(2)
 	}
-	deltaDir := ""
+	// The delta argument is still accepted so an older workflow keeps running,
+	// but nothing is published from it: a chunk store has no home on a release.
 	if len(os.Args) == 5 {
-		deltaDir = os.Args[4]
+		fmt.Fprintln(os.Stderr, "studio-manifest: chunked deltas are no longer published; ignoring", os.Args[4])
 	}
-	// HAS_R2 is the release workflow's own gate on uploading the mirror, so the
-	// manifest names mirror addresses exactly when that upload will run.
-	mirrored := os.Getenv("HAS_R2") == "true"
-	if err := run(os.Args[1], os.Args[2], os.Args[3], deltaDir, mirrored); err != nil {
+	if err := run(os.Args[1], os.Args[2], os.Args[3]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(dir, version, tag, deltaDir string, mirrored bool) error {
+func run(dir, version, tag string) error {
 	repo := os.Getenv("GITHUB_REPOSITORY")
 	if strings.TrimSpace(repo) == "" {
 		return fmt.Errorf("studio-manifest: GITHUB_REPOSITORY is unset, so asset URLs cannot be built")
@@ -69,7 +67,7 @@ func run(dir, version, tag, deltaDir string, mirrored bool) error {
 		if err != nil {
 			return err
 		}
-		asset := releaseAsset(repo, tag, name, mirrored)
+		asset := releaseAsset(repo, tag, name)
 		asset.Size, asset.SHA256 = size, sum
 		// Downloads is what a person is offered, so it lists what installs
 		// itself. A portable archive stays a release asset, but offering it
@@ -108,11 +106,6 @@ func run(dir, version, tag, deltaDir string, mirrored bool) error {
 	if seen == 0 {
 		return fmt.Errorf("studio-manifest: no %s* artifacts in %s", artifactPrefix, dir)
 	}
-	if deltaDir != "" {
-		if m.Deltas, err = deltas(deltaDir, tag); err != nil {
-			return err
-		}
-	}
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err
@@ -120,19 +113,12 @@ func run(dir, version, tag, deltaDir string, mirrored bool) error {
 	return os.WriteFile(filepath.Join(dir, "latest.json"), append(b, '\n'), 0o644)
 }
 
-// releaseAsset addresses one artifact. The mirror serves it first when there is
-// one: GitHub's release CDN is what a CN route reaches slowest, and it stays as
-// the fallback for a mirror that is down.
-func releaseAsset(repo, tag, name string, mirrored bool) update.Asset {
+// releaseAsset addresses one artifact on its own release. Every address is
+// GitHub's: a release serves its own files, and the updater reaches them through
+// a built-in mirror when the direct route fails.
+func releaseAsset(repo, tag, name string) update.Asset {
 	github := fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", repo, tag, name)
-	if !mirrored {
-		return update.Asset{URL: github, Sig: github + ".minisig"}
-	}
-	mirror := fmt.Sprintf("%s/%s/%s", update.StudioMirror, tag, name)
-	return update.Asset{
-		URL: mirror, Sig: mirror + ".minisig",
-		Fallback: github, FallbackSig: github + ".minisig",
-	}
+	return update.Asset{URL: github, Sig: github + ".minisig"}
 }
 
 // installable reports whether an artifact is a download a person is offered: a

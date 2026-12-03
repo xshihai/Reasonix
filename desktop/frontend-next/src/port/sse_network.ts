@@ -1,5 +1,5 @@
 import { SseHook } from "./sse_hook";
-import type { NetworkProbe, NetworkSettings, UpdateMode } from "./port";
+import type { NetworkProbe, NetworkSettings, UpdateAccel, UpdateMode } from "./port";
 import { SseHttp } from "./sse_http";
 
 // How the kernel reaches the outside, and what probing that found.
@@ -29,5 +29,22 @@ export class SseNetwork extends SseHook {
     });
     if (!res.ok) await SseHttp.fail("/studio/update-mode", res);
     return ((await res.json()) as { mode: UpdateMode }).mode;
+  }
+
+  async updateAccel(): Promise<UpdateAccel> {
+    const res = await fetch("/studio/update-accel", { credentials: "same-origin" });
+    if (!res.ok) await SseHttp.fail("/studio/update-accel", res);
+    return (await res.json()) as UpdateAccel;
+  }
+
+  async setUpdateAccel(accel: string): Promise<UpdateAccel> {
+    const res = await fetch("/studio/update-accel", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ accel }),
+    });
+    if (!res.ok) await SseHttp.fail("/studio/update-accel", res);
+    return (await res.json()) as UpdateAccel;
   }
 }

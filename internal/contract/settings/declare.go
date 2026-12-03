@@ -51,6 +51,9 @@ var table = []Entry{
 	{ID: "desktop.conversation_width", Class: Preference, Effect: OnOpen},
 	{ID: "desktop.pinned_version", Class: Guarded, Effect: OnOpen},
 	{ID: "desktop.update_mode", Class: Guarded, Effect: OnOpen},
+	// Guarded like the mode: where an update is fetched from is not something a
+	// project, a plugin or a synced profile may choose.
+	{ID: "desktop.update_accel", Class: Guarded, Effect: OnOpen},
 	{ID: "desktop.appearance.zoom", Class: Preference, Effect: OnOpen},
 	{ID: "desktop.appearance.width_percent", Class: Preference, Effect: OnOpen},
 	{ID: "desktop.appearance.read_size", Class: Preference, Effect: OnOpen},

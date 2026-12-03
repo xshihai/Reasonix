@@ -13,8 +13,11 @@ func TestStudioCatalogNamesTheStudioLine(t *testing.T) {
 	if StudioCatalog == "" {
 		t.Fatal("StudioCatalog is empty, so every Options built from it fails at fetch")
 	}
-	if !strings.Contains(StudioCatalog, "/studio/") {
-		t.Fatalf("StudioCatalog does not name the studio line (%q); its entries would name another product's artifacts", StudioCatalog)
+	if !strings.Contains(StudioCatalog, "/"+catalogTag+"/") {
+		t.Fatalf("StudioCatalog does not name the catalog release (%q); its entries would name another product's artifacts", StudioCatalog)
+	}
+	if !strings.HasPrefix(StudioCatalog, githubDownloadBase+"/") {
+		t.Fatalf("StudioCatalog = %q, want a file on this repository's own releases", StudioCatalog)
 	}
 }
 

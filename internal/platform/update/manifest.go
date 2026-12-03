@@ -26,18 +26,19 @@ type Manifest struct {
 // Delta is one platform's chunked update: the signed, zstd-compressed index of
 // the release tree, and the store its chunks are fetched from. A client that
 // cannot use it falls back to the platform's full artifact.
+//
+// No release publishes one any more: the shared chunk store lived on the
+// retired mirror, and a chunk store has no home on a release. Manifests that
+// still carry the field keep being read the old way, which is to say the client
+// refuses a store it cannot reach and takes the full artifact instead.
 type Delta struct {
 	Index  Asset  `json:"index"`
 	Chunks string `json:"chunks"` // base URL; a chunk is Chunks + "/" + delta.ObjectName(hash)
 }
 
-// StudioMirror is the release mirror Studio's catalog and deltas live on.
-const StudioMirror = "https://dl.reasonix.io"
-
-// StudioChunks is the one chunk store every Studio release shares.
-const StudioChunks = StudioMirror + "/studio/chunks"
-
 // DeltaIndexName is a platform's index file inside a release's delta directory.
+// The generator still writes one, though no release publishes the directory: a
+// chunk store needs a host of its own, and this repository has none.
 const DeltaIndexName = "index.json.zst"
 
 // Asset is one platform's downloadable artifact plus the metadata the updater

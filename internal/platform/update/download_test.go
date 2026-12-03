@@ -218,12 +218,12 @@ func TestDownloadReusesTheCachedArtifact(t *testing.T) {
 	}
 }
 
-func TestDownloadRefusesAVersionNotInTheCatalog(t *testing.T) {
+func TestDownloadRefusesAVersionThatWasNeverPublished(t *testing.T) {
 	rs := serveReleases(t, release{"v2.0.0", []byte("artifact")})
 	u := rs.updater(t, "v2.0.0")
 
 	_, err := u.Download(context.Background(), "v1.9.9", Report{})
-	if err == nil || !strings.Contains(err.Error(), "not in the published catalog") {
+	if err == nil || !strings.Contains(err.Error(), "is not a published release") {
 		t.Fatalf("error = %v, want a refusal to install an unpublished version", err)
 	}
 }

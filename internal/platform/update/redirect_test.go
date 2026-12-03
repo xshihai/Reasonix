@@ -5,22 +5,26 @@ import (
 	"net/http"
 	"testing"
 
+	"reasonix/internal/contract/config"
 	"reasonix/internal/safety/redirectguard"
 )
 
 // The mechanism is held by internal/safety/redirectguard. What this holds is the
-// decision made here: Studio's own CDN is trusted, and a name that merely ends
-// in ours is not.
+// decision made here: GitHub's release pages, the CDN they redirect through, and
+// the built-in mirrors are trusted, and a name that merely ends in one of them
+// is not.
 func TestUpdateTrustsItsOwnReleaseHosts(t *testing.T) {
 	follow := redirectguard.Follow(releaseHosts...)
+	mirror := "https://" + config.UpdateAccelDefault + "/"
 	for _, tc := range []struct {
 		url  string
 		want bool
 	}{
-		{"https://dl.reasonix.io/studio/versions.json", true},
+		{"https://github.com/xshihai/Reasonix/releases/download/studio-v2.0.0/latest.json", true},
+		{mirror + "https://github.com/xshihai/Reasonix/releases/download/studio-v2.0.0/latest.json", true},
 		{"https://objects.githubusercontent.com/blob/x", true},
-		{"https://dl.reasonix.io.evil.test/x", false},
-		{"http://dl.reasonix.io/x", false},
+		{"https://github.com.evil.test/x", false},
+		{"http://github.com/x", false},
 	} {
 		req, err := http.NewRequest(http.MethodGet, tc.url, nil)
 		if err != nil {
