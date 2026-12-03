@@ -141,7 +141,11 @@ It prepares and publishes the set in four steps:
 - Signs every staged file with `MINISIGN_PRIVATE_KEY`, verifies each signature, then writes `latest.json` through `desktop/cmd/studio-manifest`.
 - Composes the body from `release-notes/studio/X.Y.Z.md` plus the standing platform notes, and prints the whole plan before anything leaves the machine.
 
-`-BuildMissing` packs the installer and the portable zip from `dist/win-unpacked` first.
+By default the script rebuilds everything from source first: `build:host` (the Go kernel, with `REASONIX_VERSION` set so the kernel reports `X.Y.Z`), then `electron-builder --dir` at that version, then packs, signs and writes `latest.json`. `-SkipBuild` packages the bundle already in `dist/` instead.
+
+electron-builder copies the kernel in `desktop/electron/bin` instead of building it, so a stale bundle ships a kernel that still names the old catalog or the old signing key. The script refuses such a set by matching the catalog the kernel embeds.
+
+After the plan is printed the script asks once whether to publish; the default answer is no, and `-NoPublish` skips the question. Answering yes needs `GH_TOKEN` in the shell, which is why it is checked before the prompt rather than after.
 
 Three things differ from the `publish` job, and each is deliberate:
 

@@ -1,15 +1,16 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-  Turns what the local build left in dist/ into one Studio GitHub release.
+  Builds, packs, signs and optionally publishes one Studio GitHub release.
 
 .DESCRIPTION
-  Stages dist/ into dist/release with the names studio-manifest resolves, signs
-  every artifact with the minisign key the client verifies, writes latest.json,
-  and — only with -Publish — uploads the set to one GitHub release.
+  Builds the kernel and the app bundle at -Version, packs the installer and the
+  portable zip, stages them into dist/release with the names studio-manifest
+  resolves, signs every artifact with the minisign key the client verifies and
+  writes latest.json.
 
-  Without -Publish nothing leaves the machine. The staged set, the notes body
-  and the exact asset list are printed so they can be checked first.
+  It then prints the release body and the asset list and asks once whether to
+  publish. Answer no, or pass -NoPublish, and nothing leaves the machine.
 
   Two differences from .github/workflows/release-studio.yml are deliberate:
 
@@ -37,10 +38,17 @@
 .PARAMETER Arch
   Windows architecture to pack when -BuildMissing builds the installer.
 
+.PARAMETER SkipBuild
+  Pack the bundle already in -Dist instead of rebuilding it. By default the
+  script rebuilds everything from source first — the Go kernel, then the
+  electron-builder --dir app around it, both at -Version — and removes the
+  previous ReasonixStudio-* files in -Dist, so nothing stale can be signed.
+
 .PARAMETER BuildMissing
-  Pack the portable zip and the NSIS installer from dist/win-unpacked when dist
-  has no installer. Requires the app bundle from a previous `pnpm run build:app`;
-  the first run also downloads electron-builder's NSIS tooling.
+  With -SkipBuild, pack the portable zip and the NSIS installer from
+  dist/win-unpacked when dist has no installer. Requires the app bundle from a
+  previous `pnpm run build:app`; the first run also downloads electron-builder's
+  NSIS tooling.
 
 .PARAMETER AllowUntagged
   Publish anyway when HEAD is not the tagged commit or the tree is dirty.
@@ -59,20 +67,34 @@
   Mark the GitHub release as a prerelease.
 
 .PARAMETER Publish
-  Create or update the GitHub release and upload the staged assets. Needs a
-  token in GH_TOKEN or GITHUB_TOKEN with contents:write on -Repo.
+  Publish without asking. Needs a token in GH_TOKEN or GITHUB_TOKEN with
+  contents:write on -Repo. Without this switch the script asks after printing
+  the plan; the default answer is no.
+
+.PARAMETER NoPublish
+  Stage, sign and stop; do not even ask.
 
 .PARAMETER Force
   Replace an existing release's notes and re-upload assets that already exist.
 
 .EXAMPLE
-  ./scripts/publish-studio.ps1 2.62.0 -BuildMissing
+  ./scripts/publish-studio.ps1 2.62.0
 
-  Stages, signs and writes latest.json; uploads nothing.
+  Builds 2.62.0, packs, signs, then asks whether to publish.
+
+.EXAMPLE
+  ./scripts/publish-studio.ps1 2.62.0 -NoPublish
+
+  The same, stopping before the question.
+
+.EXAMPLE
+  ./scripts/publish-studio.ps1 2.62.0 -SkipBuild -BuildMissing
+
+  Packs the bundle already in dist/ — no rebuild — then asks.
 
 .EXAMPLE
   $env:GH_TOKEN = 'ghp_...'
-  ./scripts/publish-studio.ps1 2.62.0 -BuildMissing -Publish
+  ./scripts/publish-studio.ps1 2.62.0 -Rebuild -Publish
 
   Publishes studio-v2.62.0 with the Windows installer and portable zip.
 #>
@@ -89,11 +111,13 @@ param(
     [string]$Arch = 'amd64',
 
     [switch]$BuildMissing,
+    [switch]$SkipBuild,
     [switch]$AllowUntagged,
     [switch]$AllowDownloadOnly,
     [switch]$SkipSign,
     [switch]$Prerelease,
     [switch]$Publish,
+    [switch]$NoPublish,
     [switch]$Force
 )
 
@@ -172,6 +196,103 @@ function Get-PackagedVersion {
     return "$read".Trim()
 }
 
+function Get-RebuildHint {
+    param([Parameter(Mandatory)][string]$Version)
+    $arch = if ($Arch -eq 'arm64') { '--arm64' } else { '--x64' }
+    return "cd desktop/electron; `$env:REASONIX_VERSION='$Version'; pnpm run build:host; pnpm exec electron-builder --dir $arch --config.extraMetadata.version=$Version"
+}
+
+# electron-builder copies the kernel it finds in desktop/electron/bin instead of
+# building it, so a bundle can carry a kernel from any older commit: one that
+# names another catalog, or another signing key. The repository the client polls
+# is a constant in the kernel, so its presence is the cheap proof the kernel is
+# not stale.
+function Assert-KernelCatalog {
+    param(
+        [Parameter(Mandatory)][string]$Unpacked,
+        [Parameter(Mandatory)][string]$Version
+    )
+    $kernel = Join-Path $Unpacked 'resources/bin/reasonix-studio-host.exe'
+    if (-not (Test-Path -LiteralPath $kernel)) {
+        return
+    }
+    $source = Get-Content -LiteralPath (Join-Path $root 'internal/platform/update/github.go') -Raw
+    if ($source -notmatch 'GitHubRepo\s*=\s*"([^"]+)"') {
+        return
+    }
+    $catalog = "$($Matches[1])/releases"
+    if (-not (Select-String -LiteralPath $kernel -Pattern $catalog -SimpleMatch -Quiet)) {
+        throw "the kernel in win-unpacked does not name $catalog, so it is older than the code being released. Rebuild with -Rebuild, or by hand: $(Get-RebuildHint $Version)"
+    }
+}
+
+# electron-builder copies the kernel it finds in desktop/electron/bin, and
+# packaging only reads what is in win-unpacked, so a release is only as fresh as
+# those two directories. This rebuilds both, in the order CI does: the kernel
+# first (it is an extra resource, not a build input), then the app around it.
+function Build-AppBundle {
+    param(
+        [Parameter(Mandatory)][string]$Version,
+        [Parameter(Mandatory)][string]$Architecture,
+        [Parameter(Mandatory)][string]$DistDirectory
+    )
+    $electronDir = Join-Path $root 'desktop/electron'
+    $builder = Join-Path $electronDir 'node_modules/.bin/electron-builder.CMD'
+    if (-not (Test-Path -LiteralPath $builder)) {
+        throw "electron-builder is not installed; run: cd desktop/electron && pnpm install"
+    }
+    $pnpm = (Get-Command pnpm -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if (-not $pnpm) {
+        throw "pnpm is not on PATH; install it with: corepack enable"
+    }
+    $ebArch = if ($Architecture -eq 'arm64') { '--arm64' } else { '--x64' }
+    $buildLog = Join-Path $DistDirectory 'publish-build.log'
+    Write-Host "rebuilding the kernel and the $Architecture app bundle at $Version"
+
+    # build:host reads the version from here. Left unset, the kernel reports
+    # "dev" and refuses to install a remote kernel from any release.
+    $saved = @{}
+    foreach ($name in 'REASONIX_VERSION', 'ELECTRON_MIRROR', 'ELECTRON_BUILDER_BINARIES_MIRROR', 'CGO_ENABLED') {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name)
+    }
+    $env:REASONIX_VERSION = $Version
+    # electron-builder fetches Electron and its NSIS tooling on a cold cache.
+    # Only default to a mirror: an explicit choice wins.
+    if (-not $env:ELECTRON_MIRROR) {
+        $env:ELECTRON_MIRROR = 'https://npmmirror.com/mirrors/electron/'
+    }
+    if (-not $env:ELECTRON_BUILDER_BINARIES_MIRROR) {
+        $env:ELECTRON_BUILDER_BINARIES_MIRROR = 'https://npmmirror.com/mirrors/electron-builder-binaries/'
+    }
+    try {
+        $driver = Join-Path $electronDir 'bin/cua-driver.exe'
+        if (Test-Path -LiteralPath $driver) {
+            Invoke-Native $pnpm @('run', 'build:host') $electronDir -LogPath $buildLog
+        }
+        else {
+            # build:host downloads the pinned CUA driver before it compiles, so
+            # on a machine without GitHub access that download is the whole
+            # build. The kernel itself is one go build: do that, and say what
+            # the bundle ends up without.
+            Write-Warning "desktop/electron/bin has no cua-driver.exe; this bundle ships without computer-use support (CI releases include it)"
+            $env:CGO_ENABLED = '0'
+            Invoke-Native 'go' @(
+                'build', '-ldflags', "-s -w -X main.version=$Version",
+                '-o', 'desktop/electron/bin/', './cmd/reasonix-studio-host'
+            ) $root -LogPath $buildLog
+        }
+        Invoke-Native $builder @(
+            '--dir', $ebArch,
+            "--config.extraMetadata.version=$Version", "--config.directories.output=$DistDirectory"
+        ) $electronDir -LogPath $buildLog
+    }
+    finally {
+        foreach ($name in $saved.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $saved[$name])
+        }
+    }
+}
+
 function Build-WindowsPackages {
     param(
         [Parameter(Mandatory)][string]$Version,
@@ -185,7 +306,7 @@ function Build-WindowsPackages {
     $ebArch = if ($Architecture -eq 'arm64') { '--arm64' } else { '--x64' }
     $packaged = Get-PackagedVersion $unpacked
     if ($packaged -and -not $packaged.StartsWith(($Version -split '-')[0])) {
-        throw "win-unpacked reports $packaged, not $Version, so the released app would offer itself as an update. Rebuild it with the version: cd desktop/electron && pnpm run build:host && pnpm exec electron-builder --dir $ebArch --config.extraMetadata.version=$Version"
+        throw "win-unpacked reports $packaged, not $Version, so the released app would offer itself as an update. Rebuild with -Rebuild, or by hand: $(Get-RebuildHint $Version)"
     }
     $electronDir = Join-Path $root 'desktop/electron'
     # The shim, not `pnpm exec`: PowerShell loses the dots in a harness argument
@@ -428,6 +549,21 @@ $distPath = if ([IO.Path]::IsPathRooted($Dist)) { $Dist } else { Join-Path $root
 if (-not (Test-Path -LiteralPath $distPath)) {
     throw "build output not found: $distPath"
 }
+if ($Publish -and $NoPublish) {
+    throw '-Publish and -NoPublish ask for opposite things'
+}
+if (-not $SkipBuild) {
+    # Whatever the previous run left here was built from other sources, and
+    # -BuildMissing would find it and sign it instead of building again.
+    $stale = @(Get-ChildItem -LiteralPath $distPath -File -Filter "$artifactPrefix*")
+    if ($stale.Count -gt 0) {
+        $stale | Remove-Item -Force
+        Write-Host "removed $($stale.Count) previous release artifact(s) from $distPath"
+    }
+    $BuildMissing = $true
+    Build-AppBundle -Version $Version -Architecture $Arch -DistDirectory $distPath
+}
+Assert-KernelCatalog -Unpacked (Join-Path $distPath 'win-unpacked') -Version $Version
 $stage = Join-Path $distPath 'release'
 if (Test-Path -LiteralPath $stage) {
     Get-ChildItem -LiteralPath $stage -File | Remove-Item -Force
@@ -525,13 +661,32 @@ foreach ($file in $stageFiles) {
 Write-Host ''
 Write-Host $body
 
-if (-not $Publish) {
+$token = "$(if ($env:GH_TOKEN) { $env:GH_TOKEN } else { $env:GITHUB_TOKEN })".Trim()
+
+# The set is signed and staged by now, so the question is the last thing: yes
+# uploads, and anything else leaves the release on disk for a later -Publish.
+# The token is read first: being asked, saying yes, and only then learning there
+# is no token is a worse trade than being told up front.
+$shouldPublish = $Publish.IsPresent
+if (-not $shouldPublish -and -not $NoPublish) {
+    if ([string]::IsNullOrWhiteSpace($token)) {
+        Write-Host ''
+        Write-Host 'no GH_TOKEN or GITHUB_TOKEN in this shell, so publishing is off; the staged set stays local.'
+    }
+    elseif ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+        $answer = Read-Host "publish $tag to $Repo now? [y/N]"
+        $shouldPublish = $answer.Trim() -match '^(y|yes|是|好|发布)$'
+    }
+    else {
+        Write-Host 'not an interactive console: nothing was uploaded. Pass -Publish to upload.'
+    }
+}
+if (-not $shouldPublish) {
     Write-Host ''
-    Write-Host 'dry run: nothing was uploaded. Re-run with -Publish (GH_TOKEN required) to publish.'
+    Write-Host "staged and signed in $stage; nothing was uploaded."
+    Write-Host "publish later with: ./scripts/publish-studio.ps1 $Version -SkipBuild -Publish"
     return
 }
-
-$token = if ($env:GH_TOKEN) { $env:GH_TOKEN } else { $env:GITHUB_TOKEN }
 if ([string]::IsNullOrWhiteSpace($token)) {
     throw 'GH_TOKEN or GITHUB_TOKEN is required to publish'
 }
