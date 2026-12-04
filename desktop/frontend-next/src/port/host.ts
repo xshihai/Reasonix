@@ -109,6 +109,12 @@ export interface HostPort {
    *  hide every other; hideBrowserView puts them all away again. */
   showBrowserView(target: string, rect: ViewRect): void;
   hideBrowserView(): void;
+  /** A plugin page is its own view with its own session partition: open returns
+   *  a handle, show places that handle at a rect, close ends the process. */
+  openPluginPage(plugin: string, entry: string): Promise<string>;
+  showPluginPage(id: string, rect: ViewRect): void;
+  hidePluginPage(id: string): void;
+  closePluginPage(id: string): void;
   /** Put the page on screen away the way hideBrowserView does, answering with
    *  a picture of what it showed at that moment, or "" when none was taken. */
   freezeBrowserView(): Promise<string>;
@@ -231,6 +237,10 @@ interface ElectronBridge {
   openWorkspace?(root: string): Promise<Refusal | null>;
   showBrowserView?(target: string, rect: ViewRect): Promise<void>;
   hideBrowserView?(): Promise<void>;
+  openPluginPage?(plugin: string, entry: string): Promise<string>;
+  showPluginPage?(id: string, rect: ViewRect): Promise<boolean>;
+  hidePluginPage?(id: string): Promise<boolean>;
+  closePluginPage?(id: string): Promise<boolean>;
   freezeBrowserView?(): Promise<string>;
   controlBrowserView?(target: string, action: string): Promise<void>;
   navigateBrowserView?(target: string, address: string): Promise<BrowserRefusal>;
@@ -351,6 +361,20 @@ class ElectronHost implements HostPort {
   showBrowserView(target: string, rect: ViewRect) {
     void this.api.showBrowserView?.(target, rect);
   }
+  // A plugin page answers with a handle because the page outlives a layout pass:
+  // the workbench opens it once and places it again on every resize.
+  async openPluginPage(plugin: string, entry: string) {
+    return (await this.api.openPluginPage?.(plugin, entry)) ?? "";
+  }
+  showPluginPage(id: string, rect: ViewRect) {
+    void this.api.showPluginPage?.(id, rect);
+  }
+  hidePluginPage(id: string) {
+    void this.api.hidePluginPage?.(id);
+  }
+  closePluginPage(id: string) {
+    void this.api.closePluginPage?.(id);
+  }
   hideBrowserView() {
     void this.api.hideBrowserView?.();
   }
@@ -469,6 +493,10 @@ class BrowserHost implements HostPort {
     return false;
   }
   showBrowserView() {}
+  async openPluginPage() { return ""; }
+  showPluginPage() {}
+  hidePluginPage() {}
+  closePluginPage() {}
   hideBrowserView() {}
   freezeBrowserView() {
     return Promise.resolve("");

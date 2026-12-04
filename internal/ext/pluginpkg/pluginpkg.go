@@ -334,7 +334,12 @@ func Remove(reasonixHome, name string) (InstalledPlugin, bool, error) {
 			continue
 		}
 		st.Plugins = append(st.Plugins[:i], st.Plugins[i+1:]...)
-		return p, true, SaveState(reasonixHome, st)
+		if err := SaveState(reasonixHome, st); err != nil {
+			return InstalledPlugin{}, false, err
+		}
+		// Uninstall removes the keys the plugin's runtime could read; a disable
+		// keeps them, because disabling keeps the plugin's data.
+		return p, true, DeleteAllSecrets(reasonixHome, name)
 	}
 	return InstalledPlugin{}, false, nil
 }

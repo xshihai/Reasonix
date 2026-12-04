@@ -10,8 +10,8 @@ func TestRegistryIsSortedAndPinned(t *testing.T) {
 		t.Fatalf("ValidateRegistry: %v", err)
 	}
 	registry := Registry()
-	if len(registry) != 19 {
-		t.Fatalf("registry has %d methods, want 19", len(registry))
+	if len(registry) != 20 {
+		t.Fatalf("registry has %d methods, want 20", len(registry))
 	}
 	for i := 1; i < len(registry); i++ {
 		if registry[i-1].Name >= registry[i].Name {
@@ -36,14 +36,15 @@ func TestRegistryMethodDirections(t *testing.T) {
 		MethodExtensionUIAction:             DirectionHostToExtensionRequest,
 		MethodExtensionUISubmit:             DirectionHostToExtensionRequest,
 		MethodExtensionToolCall:             DirectionHostToExtensionRequest,
+		MethodExtensionRPCCall:              DirectionHostToExtensionRequest,
 		MethodHostUIPublish:                 DirectionExtensionToHostRequest,
 		MethodHostUIRequest:                 DirectionExtensionToHostRequest,
 		MethodHostContentRead:               DirectionExtensionToHostRequest,
 		MethodHostSessionRead:               DirectionExtensionToHostRequest,
 		MethodHostPromptSubmit:              DirectionExtensionToHostRequest,
 	}
-	if len(want) != 19 {
-		t.Fatalf("test pins %d methods, want 19", len(want))
+	if len(want) != 20 {
+		t.Fatalf("test pins %d methods, want 20", len(want))
 	}
 	for method, direction := range want {
 		spec, ok := LookupMethod(method)

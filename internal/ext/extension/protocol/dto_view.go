@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"fmt"
+	"path"
 	"strings"
 )
 
@@ -82,6 +83,12 @@ type UIViewPayload struct {
 	// error state from ever being the thing redrawn (see AnchorTool).
 	Anchor string   `json:"anchor,omitempty"`
 	Body   []UINode `json:"body"`
+	// Entry makes the view a page: a plugin-relative file the host serves from
+	// the plugin's own origin and draws in the web renderer. It replaces Body,
+	// and it stands in the workbench and nowhere else.
+	Entry string `json:"entry,omitempty"`
+	// Title names the page where a frontend shows it as a tab.
+	Title string `json:"title,omitempty"`
 }
 
 // AnchorTool is the one anchor prefix there is, and the closed list is the
@@ -89,6 +96,41 @@ type UIViewPayload struct {
 // be named, so nothing else can be redrawn. The host also keeps every card's
 // frame and attribution, so a replaced body stays visibly the extension's.
 const AnchorTool = "tool:"
+
+// PageSlot is the one place a page stands. It is a constant rather than a
+// convention because the host has to know, before it opens anything, that a
+// page is going into a sandboxed tab and not into the transcript.
+const PageSlot = "workbench"
+
+// MaxPageEntry bounds the plugin-relative path a page names.
+const MaxPageEntry = 200
+
+// validatePageEntry holds a page inside its plugin. The host resolves it
+// against the plugin's own root, so anything that could climb out — a parent
+// step, an absolute path, a Windows separator, a scheme — is refused here
+// rather than trusted to the server later.
+func validatePageEntry(entry string) error {
+	if len(entry) > MaxPageEntry {
+		return fmt.Errorf("page entry is longer than %d characters", MaxPageEntry)
+	}
+	if strings.ContainsRune(entry, 0) {
+		return fmt.Errorf("page entry holds a NUL")
+	}
+	if strings.Contains(entry, "\\") {
+		return fmt.Errorf("page entry must use forward slashes")
+	}
+	if strings.Contains(entry, "://") || strings.HasPrefix(entry, "//") {
+		return fmt.Errorf("page entry must be a path inside the plugin")
+	}
+	if strings.HasPrefix(entry, "/") {
+		return fmt.Errorf("page entry must be relative to the plugin root")
+	}
+	clean := path.Clean(entry)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return fmt.Errorf("page entry must stay inside the plugin")
+	}
+	return nil
+}
 
 // MaxAnchorLen bounds the identity a view may point at.
 const MaxAnchorLen = 128
@@ -111,8 +153,26 @@ func (p UIViewPayload) Validate() error {
 			return fmt.Errorf("a view cannot both stand in a slot and replace a card")
 		}
 	}
-	if len(p.Body) == 0 {
+	if len(p.Body) == 0 && p.Entry == "" {
 		return fmt.Errorf("view body is empty")
+	}
+	if p.Entry != "" {
+		if p.Slot != PageSlot {
+			return fmt.Errorf("a page view must stand in the %q slot", PageSlot)
+		}
+		if s := len(p.Body); s > 0 {
+			return fmt.Errorf("a page view carries an entry, not a body")
+		}
+		if len(p.Title) > MaxViewLabel {
+			return fmt.Errorf("page title is longer than %d characters", MaxViewLabel)
+		}
+		if err := validatePageEntry(p.Entry); err != nil {
+			return err
+		}
+		return nil
+	}
+	if p.Title != "" {
+		return fmt.Errorf("only a page view carries a title")
 	}
 	budget := MaxViewNodes
 	for i := range p.Body {

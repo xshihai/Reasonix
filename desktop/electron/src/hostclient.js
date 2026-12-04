@@ -41,6 +41,30 @@ class StudioHost {
     }
   }
 
+  // pluginRPC is a page's broker call, made from the process that holds the
+  // token: the page itself never sees one. A refusal carries the kernel's own
+  // words back to the page, because "not running" and "no such method" are
+  // different things to fix.
+  async pluginRPC(plugin, method, args) {
+    const name = String(plugin || "");
+    let res;
+    try {
+      res = await this.request("POST", `/plugins/${encodeURIComponent(name)}/rpc`, { method, args });
+    } catch (err) {
+      throw new Error(`the kernel is unreachable: ${err.message}`);
+    }
+    let body = null;
+    try {
+      body = res.body ? JSON.parse(res.body) : null;
+    } catch {
+      body = null;
+    }
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error((body && (body.message || body.code)) || `call refused (${res.status})`);
+    }
+    return body && Object.prototype.hasOwnProperty.call(body, "result") ? body.result : null;
+  }
+
   request(method, path, body) {
     return new Promise((resolve, reject) => {
       const url = new URL(path, this.origin);

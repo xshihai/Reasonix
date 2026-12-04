@@ -449,6 +449,10 @@ export interface ExtensionView {
   // able to redraw a decision.
   anchor?: string;
   body: ExtensionViewNode[];
+  // A page instead of a tree: the plugin-relative entry the desktop serves
+  // from the plugin's own origin, drawn in the sandboxed web renderer.
+  entry?: string;
+  title?: string;
 }
 
 export interface ExtensionSurface {

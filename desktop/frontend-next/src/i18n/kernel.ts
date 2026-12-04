@@ -810,6 +810,8 @@ const SAID: Record<string, string> = {
   "studio.pin_rejected": "kernel.the_version_hold_was_not",
   "studio.update_mode_invalid": "kernel.that_update_mode_is_not",
   "studio.update_mode_save_failed": "kernel.the_update_mode_was_not",
+  "studio.update_accel_save_failed": "kernel.the_update_accel_was_not",
+  "studio.update_accel_invalid": "kernel.that_acceleration_setting_is_not",
   "studio.notes_bad_version": "kernel.that_is_not_a_published",
   "studio.notes_absent": "kernel.this_version_has_no_published",
   "studio.notes_unreachable": "kernel.whats_new_cannot_be_reached",

@@ -612,6 +612,9 @@ function PaneView({ port, hub, rt, title, active, visible, sideHost, side, onFoc
             manual={manualBrowser}
             shown={visible && workbench}
             onSurfaces={setSurfaces}
+            pluginPages={(s.workbench ?? []).flatMap((v) => (v.view?.entry ? [{
+              pluginId: v.pluginId, surfaceId: v.surfaceId, title: v.view.title ?? v.surfaceId, entry: v.view.entry,
+            }] : []))}
             onActiveFile={onActiveFile}
             scheme={theme === "light" ? "light" : "dark"}
             changes={tree?.changes ?? []} onTreeChanged={refreshTree} revealChanges={revealChanges} revealFiles={revealFiles} toggleFiles={toggleFiles} terminalRequest={terminalPulse}

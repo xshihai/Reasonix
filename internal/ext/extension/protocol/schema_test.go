@@ -78,8 +78,8 @@ func TestSchemaDocumentStructure(t *testing.T) {
 	if !ok {
 		t.Fatal("methods is missing")
 	}
-	if len(methods) != 19 {
-		t.Fatalf("methods has %d entries, want 19", len(methods))
+	if len(methods) != 20 {
+		t.Fatalf("methods has %d entries, want 20", len(methods))
 	}
 
 	for _, spec := range Registry() {

@@ -1,6 +1,7 @@
 import type { ExtensionSurface } from "../port/wire";
 import type { SessionState } from "./session_types";
 import { nextId } from "./ids";
+import { isWorkbench } from "../ui/slots";
 
 export function foldExtension(s: SessionState, ext: ExtensionSurface): SessionState {
   const same = (p: ExtensionSurface) => p.pluginId === ext.pluginId && p.surfaceId === ext.surfaceId;
@@ -14,6 +15,7 @@ export function foldExtension(s: SessionState, ext: ExtensionSurface): SessionSt
       ...s, items,
       panels: s.panels.filter(p => !same(p)),
       views: s.views.filter(p => !same(p)),
+      workbench: s.workbench.filter(p => !same(p)),
       takeovers: Object.fromEntries(Object.entries(s.takeovers).filter(([, p]) => !same(p))),
     };
   }
@@ -31,11 +33,17 @@ export function foldExtension(s: SessionState, ext: ExtensionSurface): SessionSt
     return { ...s, takeovers: { ...s.takeovers, [ext.view.anchor]: ext } };
   }
   if (ext.kind === "view") {
-    const at = s.views.findIndex(same);
-    const views = s.views.slice();
-    if (at < 0) views.push(ext);
-    else views[at] = ext;
-    return { ...s, views };
+    // A view that asked for the workbench is a page: it is kept out of the rail
+    // and the workbench opens it as a tab. A surface that moves between the two
+    // leaves the other list, so a republish cannot leave a copy behind.
+    const asPage = isWorkbench(ext);
+    const into = asPage ? s.workbench : s.views;
+    const other = (asPage ? s.views : s.workbench).filter(p => !same(p));
+    const at = into.findIndex(same);
+    const next = into.slice();
+    if (at < 0) next.push(ext);
+    else next[at] = ext;
+    return asPage ? { ...s, workbench: next, views: other } : { ...s, views: next, workbench: other };
   }
   const at = s.items.findIndex(i => i.t === "extension" && same(i.ext));
   const items = s.items.slice();

@@ -18,6 +18,7 @@ func ensureModHost() {
 			cfg := config.LoadForEdit(config.UserConfigPath())
 			return modhost.Settings{Enabled: cfg.ModsEnabled() && modhost.Complete, Withheld: cfg.ModsEnabled() && !modhost.Complete, HookBudgetMS: cfg.ModsHookBudgetMS()}
 		}))
+		sidecar.SetSecretsHome(config.ReasonixHomeDir())
 		sidecar.OnCrash(func(pluginID string, _ error) {
 			if modhost.Default.Known(pluginID) {
 				modhost.Default.Crashed(pluginID)

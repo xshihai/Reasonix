@@ -774,6 +774,10 @@ export const ACTIONS: UIAction[] = [
   { id: "stall.dismiss", kind: "view", target: "none", proof: "interaction" },
   { id: "provider.remove", kind: "destructive", target: "entity", proof: "interaction" },
   { id: "provider.protocol", kind: "kernel-mutation", target: "entity", proof: "interaction" },
+  // The update page. Which mirror traffic is fetched from is a machine
+  // preference; checking again re-reads the catalog through it.
+  { id: "update.accel", kind: "kernel-mutation", target: "none", proof: "authority-effect" },
+  { id: "versions.check", kind: "view", target: "none", proof: "interaction" },
 
   // ── The two side panels. Reached from the keyboard here, and from each
   //    gutter's own grip, which this pass has not annotated yet.

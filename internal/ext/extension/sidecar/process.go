@@ -4,11 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"reasonix/internal/base/proc"
@@ -177,12 +180,49 @@ func runtimeEnv(rt *pluginpkg.RuntimeSpec, pkg pluginpkg.Package, installed plug
 	if version == "" {
 		version = strings.TrimSpace(pkg.Manifest.Version)
 	}
+	env = append(env, secretEnv(installed.Name, rt)...)
 	env = append(env,
 		envPluginRoot+"="+pkg.Root,
 		envPluginName+"="+installed.Name,
 		envPluginVersion+"="+version,
 	)
 	return env
+}
+
+// secretsHome is where the host keeps per-user plugin keys. It is installed
+// once at boot, like the package source, because the launcher holds no config
+// of its own and must stay callable from a bare StartClient.
+var secretsHome atomic.Pointer[string]
+
+// SetSecretsHome tells the launcher where per-user plugin keys live. An empty
+// home clears it: no runtime is then handed a variable it cannot be sure is
+// current.
+func SetSecretsHome(home string) {
+	if strings.TrimSpace(home) == "" {
+		secretsHome.Store(nil)
+		return
+	}
+	secretsHome.Store(&home)
+}
+
+// secretEnv injects the keys the host holds for this plugin. A runtime that did
+// not declare the capability starts without them even when a file exists, so a
+// stale file cannot widen a manifest that narrowed its rights. The error path
+// logs the failure, never the keys.
+func secretEnv(name string, rt *pluginpkg.RuntimeSpec) []string {
+	if !slices.Contains(rt.Capabilities, "secrets") {
+		return nil
+	}
+	home := secretsHome.Load()
+	if home == nil {
+		return nil
+	}
+	values, err := pluginpkg.LoadSecrets(*home, name)
+	if err != nil {
+		slog.Warn("sidecar: plugin secrets could not be read", "plugin", name, "err", err)
+		return nil
+	}
+	return values.Env()
 }
 
 // startProcess spawns the sidecar process. It never goes through a shell:

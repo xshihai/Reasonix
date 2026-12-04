@@ -7,6 +7,11 @@ import { host } from "../port/host";
 import { Composer } from "./Composer";
 import { WorkbenchPanel } from "./WorkbenchPanel";
 import { install } from "./filedrop";
+import { setGitEnabled } from "../state/gitenabled";
+import { beforeEach } from "vitest";
+// Git reads are off unless the machine turned them on; these cases are the
+// ones that turn it on, so the tree they assert about is the one being read.
+beforeEach(() => { setGitEnabled(true); });
 
 beforeAll(install);
 afterEach(() => { cleanup(); localStorage.clear(); vi.restoreAllMocks(); });

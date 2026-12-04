@@ -1,0 +1,22 @@
+{
+  "apiVersion": "reasonix.io/plugin/v2",
+  "name": "tapd-board",
+  "version": "0.1.0",
+  "description": "A TAPD board as a workbench page: the sidecar owns the data, the page is served from the plugin's own origin.",
+  "runtime": {
+    "command": "./bin/tapd-board.exe",
+    "capabilities": ["ui", "secrets"],
+    "rpc": ["tapd.stories"],
+    "ui": {
+      "surfaces": [
+        {
+          "id": "board",
+          "title": "TAPD 看板",
+          "placement": "workbench",
+          "render": "web",
+          "entry": "web/index.html"
+        }
+      ]
+    }
+  }
+}

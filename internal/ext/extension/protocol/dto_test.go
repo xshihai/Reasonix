@@ -140,6 +140,10 @@ var methodFixtures = map[Method]struct {
 		params: ToolCallParams{Name: "lookup", Arguments: json.RawMessage(`{"q":"x"}`), TimeoutMillis: 120000},
 		result: ToolCallResult{Content: "found 3", IsError: true},
 	},
+	MethodExtensionRPCCall: {
+		params: RPCallParams{Method: "tasks.list", Surface: "board", Args: json.RawMessage(`{"limit":50}`), RequestID: "r-1"},
+		result: RPCallResult{Result: json.RawMessage(`{"items":[]}`)},
+	},
 	MethodHostUIPublish: {
 		params: UIPublishParams{
 			SurfaceID: "card-1", SessionID: "s-1", Generation: 3,

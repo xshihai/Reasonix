@@ -61,6 +61,12 @@ contextBridge.exposeInMainWorld("reasonixHost", {
   // The agent's browser: which of its pages to draw over a rectangle of this
   // page, and the few controls a person has over a page they are watching.
   showBrowserView: (targetId, rect) => ipcRenderer.invoke("browser:show", String(targetId), rectOf(rect)),
+  // A plugin page is opened once and then placed: the handle it answers with is
+  // what show, hide and close address.
+  openPluginPage: (plugin, entry) => ipcRenderer.invoke("plugin-page:open", String(plugin), String(entry)),
+  showPluginPage: (id, rect) => ipcRenderer.invoke("plugin-page:show", String(id), rectOf(rect)),
+  hidePluginPage: (id) => ipcRenderer.invoke("plugin-page:hide", String(id)),
+  closePluginPage: (id) => ipcRenderer.invoke("plugin-page:close", String(id)),
   hideBrowserView: () => ipcRenderer.invoke("browser:hide"),
   freezeBrowserView: () => ipcRenderer.invoke("browser:freeze"),
   controlBrowserView: (targetId, action) => ipcRenderer.invoke("browser:control", String(targetId), String(action)),

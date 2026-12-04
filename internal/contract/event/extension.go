@@ -49,6 +49,10 @@ type ExtensionViewSurface struct {
 	// card rather than standing on its own. Only tool calls can be anchored.
 	Anchor string
 	Body   []ExtensionViewNode
+	// Entry is set when the view is a page rather than a primitive tree: a
+	// plugin-relative file the desktop serves from the plugin's own origin.
+	Entry string
+	Title string
 }
 
 // ExtensionViewNode mirrors protocol.UINode. Tone says what a node means, not

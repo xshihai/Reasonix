@@ -286,6 +286,10 @@ export interface SessionState {
   // it is drawn is decided at render time rather than here. That is what lets
   // the user move one without any of this having to be re-sorted.
   views: ExtensionSurface[];
+  // Views that asked for the workbench: a whole page, not a rail card. They are
+  // held apart because the workbench opens them as tabs instead of drawing them
+  // where they stand.
+  workbench: ExtensionSurface[];
   // Views that replace a card the host would have drawn, keyed by anchor. They
   // are kept apart from `views` because they have no place of their own: they
   // appear only where the thing they stand in for appears.

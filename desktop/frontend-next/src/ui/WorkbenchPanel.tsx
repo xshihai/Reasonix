@@ -8,6 +8,7 @@ import type {
   WorkspaceChange,
 } from "../port/port";
 import { openPage, observePageTabs } from "./browser_open";
+import { PluginPage } from "./PluginPage";
 import { useBrowserSelection } from "./useBrowserSelection";
 import { useColumnOpening } from "./useColumnOpening";
 import { WorkbenchLauncher } from "./WorkbenchLauncher";
@@ -81,6 +82,7 @@ export function WorkbenchPanel({
   onCloseManual,
   onDismiss,
   onSurfaces,
+  pluginPages,
   onActiveFile,
   onExternal,
   onAddToChat,
@@ -123,6 +125,8 @@ export function WorkbenchPanel({
   onDismiss?: () => void;
   // How many surfaces the strip holds, for the pane's own tab to count.
   onSurfaces: (n: number) => void;
+  /** Workbench surfaces a plugin declared: a whole page, opened as a tab. */
+  pluginPages?: { pluginId: string; surfaceId: string; title: string; entry: string }[];
   onActiveFile?: (path: string | undefined) => void;
   onExternal: (url: string) => void;
   onAddToChat?: (reference: string) => void;
@@ -326,8 +330,9 @@ export function WorkbenchPanel({
         ...openFiles.map((path) => ({ kind: "file", path }) as const),
         ...agents,
         ...terminals.tabs,
+        ...(pluginPages ?? []).map((p) => ({ kind: "extension", ...p }) as const),
       ].filter((s) => !dismissed.has(keyOf(s))),
-    [changesOpen, browsers, tabs, openFiles, agents, terminals.tabs, dismissed],
+    [changesOpen, browsers, tabs, openFiles, agents, terminals.tabs, dismissed, pluginPages],
   );
   const active =
     surfaces.find((s) => keyOf(s) === selected) ??
@@ -644,6 +649,9 @@ export function WorkbenchPanel({
           )}
           {active?.kind === "job" && <JobRunView key={active.id} port={port} id={active.id} name={active.name} shown={shown && !launcher} />}
           {active?.kind === "agent" && <AgentRunView key={active.ref} port={port} run={active} shown={shown && !launcher} onShowCall={onShowCall} />}
+          {active?.kind === "extension" && (
+            <PluginPage key={keyOf(active)} plugin={active.pluginId} entry={active.entry} shown={shown && !launcher} />
+          )}
           {active?.kind === "file" && (
             <>
               <WorkbenchFileBar

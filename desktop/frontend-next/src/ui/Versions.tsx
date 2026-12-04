@@ -112,7 +112,7 @@ export function Versions({ port }: { port: Port }) {
   // null spent the one sentence it gave us and left the panel reading as a
   // request still in flight, forever.
   const load = useCallback((refresh: boolean) => {
-    port
+    return port
       .versions(refresh)
       .then((h) => {
         setHub(h);
@@ -126,9 +126,21 @@ export function Versions({ port }: { port: Port }) {
         setUnread(none ? "" : reason(e));
       });
   }, [port]);
-  const reload = useCallback(() => load(true), [load]);
+  // The panel reads once when it opens and then only when an update lands, so a
+  // release published while the window was open stayed invisible until a
+  // restart. This is the button for that: it goes past the cached answer the
+  // same way the kernel's own daily check does, and says it is working, because
+  // a check that shows nothing looks broken.
+  const [checking, setChecking] = useState(false);
+  const reload = useCallback(() => {
+    setChecking(true);
+    setFailed("");
+    void load(true).finally(() => setChecking(false));
+  }, [load]);
 
-  useEffect(() => load(false), [load]);
+  useEffect(() => {
+    void load(false);
+  }, [load]);
   // Opening the page is a look at the releases, so the background watch reads now
   // instead of at its next daily turn: with automatic download chosen, a release
   // published since the last read starts downloading without a click.
@@ -277,6 +289,17 @@ export function Versions({ port }: { port: Port }) {
         <span className="cur">{hub.current || "dev"}</span>
         <span className="lb">{t(dev ? "about.local_build" : "about.current_version")}</span>
         {hub.pinned && !hub.stalePin && <span className="pin">{t("common.pinned")}</span>}
+        {!dev && (
+          <button
+            className="lnk vcheck"
+            data-action="versions.check"
+            onClick={reload}
+            disabled={checking || locked}
+            aria-busy={checking}
+          >
+            {t(checking ? "about.checking_for_updates" : "about.check_for_updates")}
+          </button>
+        )}
       </div>
 
       {/* Severity language is the transcript's: a coloured left rule, no icons.

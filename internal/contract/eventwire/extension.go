@@ -32,6 +32,10 @@ type ExtensionView struct {
 	Slot   string              `json:"slot,omitempty"`
 	Anchor string              `json:"anchor,omitempty"`
 	Body   []ExtensionViewNode `json:"body"`
+	// Entry and Title are set when this view is a workbench page: the desktop
+	// serves Entry from the plugin's own origin instead of reading Body.
+	Entry string `json:"entry,omitempty"`
+	Title string `json:"title,omitempty"`
 }
 
 // ExtensionViewNode is one primitive of a view.
@@ -183,7 +187,7 @@ func ToWireExtensionSurface(p *event.ExtensionSurfacePayload) *ExtensionSurface 
 		out.Panel = panel
 	}
 	if v := p.View; v != nil {
-		out.View = &ExtensionView{Slot: v.Slot, Anchor: v.Anchor, Body: viewNodes(v.Body)}
+		out.View = &ExtensionView{Slot: v.Slot, Anchor: v.Anchor, Body: viewNodes(v.Body), Entry: v.Entry, Title: v.Title}
 	}
 	return out
 }

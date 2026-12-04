@@ -1,4 +1,8 @@
-#Requires -Version 7.0
+﻿# No #Requires -Version 7.0: Explorer's "Run with PowerShell" starts Windows
+# PowerShell 5.1, and a #Requires line aborts there before a single line of the
+# script runs — a window that flashes and closes. The handover after the param
+# block re-runs this file under pwsh 7 instead, so a right-click works and its
+# output stays on screen.
 <#
 .SYNOPSIS
   Builds, packs, signs and optionally publishes one Studio GitHub release.
@@ -26,7 +30,9 @@
 
 .PARAMETER Version
   The release version without the tag prefix, e.g. 2.62.0. The tag is
-  studio-v2.62.0 and must already exist locally.
+  studio-v2.62.0 and must already exist locally. Omitted, the newest studio-v*
+  tag is used — the tag has to exist either way, and the tag/HEAD check below
+  still refuses to publish anything that is not that tag.
 
 .PARAMETER Dist
   Build output directory, relative to the repository root. Default: dist.
@@ -59,6 +65,11 @@
   Such a release is a download page, not an update: every client is refused
   with update.no_package for this version.
 
+.PARAMETER AllowNoDriver
+  Pack a bundle whose CUA driver could not be downloaded. The bundle then has no
+  computer-use support at all, so the default is to stop instead: a driver is a
+  release quality item, not an optional one.
+
 .PARAMETER SkipSign
   Do not sign. The updater refuses unsigned artifacts, so this only makes sense
   for a private test release.
@@ -77,10 +88,20 @@
 .PARAMETER Force
   Replace an existing release's notes and re-upload assets that already exist.
 
+.PARAMETER NoPause
+  Do not wait for Enter before the window closes. A run with no parameters at
+  all waits anyway — that is the double-click case, where the window closing on
+  an error hides the error — so this only matters for a bare run.
+
 .EXAMPLE
   ./scripts/publish-studio.ps1 2.62.0
 
   Builds 2.62.0, packs, signs, then asks whether to publish.
+
+.EXAMPLE
+  ./scripts/publish-studio.ps1
+
+  No version: publishes the newest studio-v* tag, the same as naming it.
 
 .EXAMPLE
   ./scripts/publish-studio.ps1 2.62.0 -NoPublish
@@ -100,7 +121,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, Position = 0)]
+    [Parameter(Position = 0)]
     [string]$Version,
 
     [string]$Dist = 'dist',
@@ -113,19 +134,99 @@ param(
     [switch]$BuildMissing,
     [switch]$SkipBuild,
     [switch]$AllowUntagged,
+    [switch]$AllowNoDriver,
     [switch]$AllowDownloadOnly,
     [switch]$SkipSign,
     [switch]$Prerelease,
     [switch]$Publish,
     [switch]$NoPublish,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$NoPause
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# ------------------------------------------------------------- the right pwsh ---
+
+# A right-click run arrives in Windows PowerShell 5.1, which cannot even parse
+# this file: it is UTF-8 without a BOM, 5.1 reads it as ANSI, and the Chinese
+# strings break out of their quotes. Hand the run to pwsh 7 with the parameters
+# it was given rather than failing on a line nobody gets to read.
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+    $pwsh = (Get-Command pwsh -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if (-not $pwsh) {
+        foreach ($candidate in "$env:ProgramFiles\PowerShell\7\pwsh.exe",
+            (Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps/pwsh.exe')) {
+            if (Test-Path -LiteralPath $candidate) {
+                $pwsh = $candidate
+                break
+            }
+        }
+    }
+    if (-not $pwsh) {
+        Write-Host 'publish-studio.ps1 needs PowerShell 7 (pwsh); this machine has Windows PowerShell 5.1 only.' -ForegroundColor Red
+        Write-Host 'Install it with:  winget install --id Microsoft.PowerShell'
+        [void](Read-Host 'Press Enter to close')
+        exit 1
+    }
+    $forward = @()
+    foreach ($name in $PSBoundParameters.Keys) {
+        $value = $PSBoundParameters[$name]
+        if ($value -is [switch]) {
+            if ($value.IsPresent) { $forward += "-$name" }
+        }
+        else {
+            $forward += "-$name"
+            $forward += "$value"
+        }
+    }
+    & $pwsh -NoProfile -File $PSCommandPath @forward
+    exit $LASTEXITCODE
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 $artifactPrefix = 'ReasonixStudio-'
+
+# ------------------------------------------------------------ exit behaviour ---
+
+# A run started with nothing at all — no version, no switch — is the
+# double-click / right-click one, and it is treated differently in two places: it
+# builds the working tree instead of refusing a tree that is not a tag (below),
+# and it waits for Enter before the window closes, because a window opened by a
+# double-click closes the moment the script returns and takes the error with it.
+$bareRun = ($PSBoundParameters.Count -eq 0)
+
+# A person is at the keyboard: a console, with nothing piped into it. Both the
+# prompts below and the final pause hang off this, so a run driven by a script
+# or CI never waits for an answer that will not come.
+$interactiveConsole = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+
+$pauseOnExit = $bareRun -and
+    (-not $NoPause) -and
+    $interactiveConsole
+
+function Wait-BeforeClose {
+    if ($pauseOnExit) { [void](Read-Host 'Press Enter to close') }
+}
+
+# Every check below throws, and a throw with no handler ends the script wherever
+# it happened. One trap turns all of them into one readable line, then holds the
+# window open long enough to read it.
+trap {
+    Write-Host ''
+    # An HTTP failure's Message is the status line only — "does not indicate
+    # success: 422" — while GitHub's own explanation ("Validation Failed:
+    # target_commitish is invalid", "already_exists", ...) sits in the body.
+    # Print both, or every 4xx looks like the same problem.
+    $message = $_.Exception.Message
+    if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
+        $message = "$message`n  $($_.ErrorDetails.Message)"
+    }
+    Write-Host "failed: $message" -ForegroundColor Red
+    Wait-BeforeClose
+    exit 1
+}
 
 # ---------------------------------------------------------------- helpers ---
 
@@ -138,11 +239,31 @@ function Invoke-Native {
     )
     Push-Location -LiteralPath $WorkingDirectory
     try {
+        # A log a previous run's stray process still holds must not kill the
+        # build: Tee would throw before the child even starts, which is how a
+        # locked publish-build.log turned into "build:host failed" and a bundle
+        # without the CUA driver. Probe the file, and run unlogged rather than
+        # fail when it cannot be opened for append.
+        $logged = $false
+        if ($LogPath) {
+            try {
+                $probe = [System.IO.File]::Open($LogPath, 'Append', 'Write', 'ReadWrite')
+                $probe.Close()
+                $logged = $true
+            }
+            catch {
+                Write-Warning "cannot append to $LogPath ($($_.Exception.Message)); this step's output stays on screen"
+            }
+        }
         if (-not $LogPath) {
             & $Exe @Arguments
         }
+        elseif ($logged) {
+            Add-Content -LiteralPath $LogPath -Value ("===== {0} {1} @ {2} =====" -f $Exe, ($Arguments -join ' '), (Get-Date -Format 'HH:mm:ss')) -Encoding utf8
+            & $Exe @Arguments 2>&1 | Tee-Object -FilePath $LogPath -Append
+        }
         else {
-            & $Exe @Arguments 2>&1 | Tee-Object -FilePath $LogPath
+            & $Exe @Arguments
         }
         if ($LASTEXITCODE -ne 0) {
             throw "$Exe $($Arguments -join ' ') failed with exit code $LASTEXITCODE"
@@ -150,6 +271,27 @@ function Invoke-Native {
     }
     finally {
         Pop-Location
+    }
+}
+
+# Defender scans a freshly built 130 MB installer the moment it lands, and the
+# scan holds a handle for a second or two: clearing the stage, or copying into
+# it, then fails with "used by another process" and the run dies at the last
+# step for no reason the person can act on. Wait it out instead.
+function Invoke-WithLockRetry {
+    param(
+        [Parameter(Mandatory)][scriptblock]$Action,
+        [int]$Attempts = 6
+    )
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            & $Action
+            return
+        }
+        catch {
+            if ($attempt -ge $Attempts) { throw }
+            Start-Sleep -Milliseconds 900
+        }
     }
 }
 
@@ -252,7 +394,7 @@ function Build-AppBundle {
     # build:host reads the version from here. Left unset, the kernel reports
     # "dev" and refuses to install a remote kernel from any release.
     $saved = @{}
-    foreach ($name in 'REASONIX_VERSION', 'ELECTRON_MIRROR', 'ELECTRON_BUILDER_BINARIES_MIRROR', 'CGO_ENABLED') {
+    foreach ($name in 'REASONIX_VERSION', 'REASONIX_GH_PROXY', 'ELECTRON_MIRROR', 'ELECTRON_BUILDER_BINARIES_MIRROR', 'CGO_ENABLED') {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name)
     }
     $env:REASONIX_VERSION = $Version
@@ -264,23 +406,67 @@ function Build-AppBundle {
     if (-not $env:ELECTRON_BUILDER_BINARIES_MIRROR) {
         $env:ELECTRON_BUILDER_BINARIES_MIRROR = 'https://npmmirror.com/mirrors/electron-builder-binaries/'
     }
+    # build:host fetches the pinned CUA driver from GitHub before it compiles, and
+    # that download is the whole build where GitHub is slow — it is why a bundle
+    # used to be built without computer use. The same accelerator the updater
+    # offers prefixes it here; the archive is checked against its pinned SHA-256,
+    # so the proxy cannot substitute anything. Set REASONIX_GH_PROXY=none for a
+    # direct download.
+    if (-not $env:REASONIX_GH_PROXY) {
+        $env:REASONIX_GH_PROXY = 'https://v4.gh-proxy.org/'
+    }
     try {
-        $driver = Join-Path $electronDir 'bin/cua-driver.exe'
-        if (Test-Path -LiteralPath $driver) {
+        $hostBuilt = $false
+        $hostError = ''
+        try {
             Invoke-Native $pnpm @('run', 'build:host') $electronDir -LogPath $buildLog
+            $hostBuilt = $true
         }
-        else {
-            # build:host downloads the pinned CUA driver before it compiles, so
-            # on a machine without GitHub access that download is the whole
-            # build. The kernel itself is one go build: do that, and say what
-            # the bundle ends up without.
-            Write-Warning "desktop/electron/bin has no cua-driver.exe; this bundle ships without computer-use support (CI releases include it)"
+        catch {
+            $hostError = $_.Exception.Message
+        }
+        if (-not $hostBuilt -and $env:REASONIX_GH_PROXY -and $env:REASONIX_GH_PROXY -ne 'none') {
+            # The CUA driver download is the fragile half, and it is the proxied
+            # one: try it directly once before deciding the driver is gone.
+            $proxied = $env:REASONIX_GH_PROXY
+            Write-Host "build:host failed ($hostError); retrying with a direct download"
+            $env:REASONIX_GH_PROXY = 'none'
+            try {
+                Invoke-Native $pnpm @('run', 'build:host') $electronDir -LogPath $buildLog
+                $hostBuilt = $true
+            }
+            catch {
+                $hostError = $_.Exception.Message
+                $env:REASONIX_GH_PROXY = $proxied
+            }
+        }
+        if (-not $hostBuilt) {
+            # A tree with no driver in bin/ is a Studio without computer use, and
+            # that is not a difference the installer shows: it just looks broken.
+            # Stop unless the caller said a driver-less bundle is what they want.
+            if (-not $AllowNoDriver) {
+                throw "the kernel bundle could not be built: $hostError. Nothing was packed, because a bundle built here would ship without computer use. The download URL is in $buildLog; REASONIX_GH_PROXY=none forces a direct download. Pass -AllowNoDriver to pack a bundle without the driver anyway."
+            }
+            Write-Warning "build:host failed ($hostError); -AllowNoDriver is set, building the kernel alone — this bundle ships without computer-use support."
             $env:CGO_ENABLED = '0'
             Invoke-Native 'go' @(
                 'build', '-ldflags', "-s -w -X main.version=$Version",
                 '-o', 'desktop/electron/bin/', './cmd/reasonix-studio-host'
             ) $root -LogPath $buildLog
         }
+
+        # The interface is a resource, not something electron-builder compiles: it
+        # copies desktop/frontend-next/dist wholesale. Without this build a bundle
+        # silently ships the interface of whenever that directory was last built,
+        # which is how a settings row can exist in the source and be missing from
+        # the installer someone just made.
+        $spaDir = Join-Path $root 'desktop/frontend-next'
+        if (-not (Test-Path -LiteralPath (Join-Path $spaDir 'node_modules'))) {
+            throw "the interface's dependencies are not installed in $spaDir; run: cd desktop/frontend-next && pnpm install"
+        }
+        Write-Host 'building the interface'
+        Invoke-Native $pnpm @('run', 'build') $spaDir -LogPath $buildLog
+
         Invoke-Native $builder @(
             '--dir', $ebArch,
             "--config.extraMetadata.version=$Version", "--config.directories.output=$DistDirectory"
@@ -412,6 +598,17 @@ function Get-StatusCode {
     return 0
 }
 
+# GitHub says why in the body of a 422; the exception's own text is only the
+# status line, so a bare "does not indicate success: 422" names no cause and
+# sends the next hour into guessing at the token.
+function Get-ErrorBody {
+    param([Parameter(Mandatory)]$ErrorRecord)
+    if ($ErrorRecord.ErrorDetails -and $ErrorRecord.ErrorDetails.Message) {
+        return $ErrorRecord.ErrorDetails.Message
+    }
+    return ''
+}
+
 function Publish-Release {
     param(
         [Parameter(Mandatory)][string]$Token,
@@ -423,6 +620,20 @@ function Publish-Release {
     )
     $headers = Get-GitHubHeaders $Token
     $api = "https://api.github.com/repos/$Repo/releases"
+
+    # A tag can only be created at a commit GitHub already has. Publishing from
+    # an unpushed HEAD answers 422 Validation Failed, and the status alone reads
+    # like a permissions problem, so ask the question that has an answer first.
+    try {
+        Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/commits/$TargetCommit" -Headers $headers | Out-Null
+    }
+    catch {
+        $code = Get-StatusCode $_
+        if ($code -eq 404 -or $code -eq 422) {
+            throw "github.com/$Repo has never seen commit $TargetCommit, so it cannot create $Tag there. Push it first (git push origin HEAD), or tag a commit that is already on GitHub — publishing from another commit would tag a tree this package was not built from."
+        }
+        throw
+    }
     $existing = $null
     try {
         $existing = Invoke-RestMethod -Uri "$api/tags/$Tag" -Headers $headers
@@ -506,6 +717,42 @@ function Publish-Release {
 
 # ------------------------------------------------------------------ checks ---
 
+# The tags this branch has already published. Read once: the version prompt
+# suggests the newest, and the notes prompt diffs against it.
+$known = @()
+foreach ($name in (& git -C $root tag --list 'studio-v*')) {
+    if ("$name" -match '^studio-v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)$') {
+        $known += [pscustomobject]@{
+            Version = $Matches[1]
+            Order   = [version](($Matches[1] -split '-')[0])
+        }
+    }
+}
+$newest = $known | Sort-Object Order, Version | Select-Object -Last 1
+$suggested = if ($newest) { $newest.Version } else { '' }
+$previousTag = if ($newest) { "studio-v$($newest.Version)" } else { '' }
+
+# Run bare — a right-click, or ./publish-studio.ps1 with nothing after it — the
+# script still has to name a release, and nothing in the tree carries the number:
+# desktop/electron/package.json stays at 0.0.0 and electron-builder stamps the
+# real version at build time. So the newest Studio tag is the suggestion, offered
+# in the prompt when there is a console to type into.
+if (-not $Version) {
+    if ($bareRun -and $interactiveConsole) {
+        $prompt = if ($suggested) { "version to build [$suggested]" } else { 'version to build (e.g. 2.62.0)' }
+        $answer = (Read-Host $prompt).Trim()
+        if ($answer) { $Version = $answer } else { $Version = $suggested }
+    }
+    elseif ($suggested) {
+        $Version = $suggested
+        Write-Host "no version given; building $Version, the newest Studio tag"
+    }
+
+    if (-not $Version) {
+        throw 'no version given and no studio-v* tag exists; name one: ./scripts/publish-studio.ps1 2.62.0'
+    }
+}
+
 if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z][0-9A-Za-z.]*)?$') {
     throw "version must look like 2.62.0 or 2.62.0-rc.1: $Version"
 }
@@ -514,33 +761,147 @@ if (-not $Notes) {
     $Notes = Join-Path $root "release-notes/studio/$Version.md"
 }
 if (-not (Test-Path -LiteralPath $Notes)) {
-    throw "no release notes at $Notes; every Studio release needs user-visible notes"
+    if (-not $bareRun) {
+        throw "no release notes at $Notes; every Studio release needs user-visible notes"
+    }
+    # No notes for this version yet. Writing them by hand is the reason a release
+    # stops here, so a bare run offers to draft them from the commits it is about
+    # to ship — the version panel shows this text as the changelog, and an empty
+    # one is worse than a rough one.
+    $draft = $true
+    if ($interactiveConsole) {
+        $answer = (Read-Host "no release notes at $Notes; draft them from the commits since ${previousTag}? [Y/n]").Trim()
+        $draft = $answer -notmatch '^(n|no|否)$'
+    }
+    if ($draft) {
+        $range = if ($previousTag) { "$previousTag..HEAD" } else { 'HEAD' }
+        $subjects = @(& git -C $root log --no-merges --pretty=format:'- %s (%h)' $range)
+        $draftText = "## 变更`n`n" + ($subjects -join "`n") + "`n"
+        Set-Content -LiteralPath $Notes -Value $draftText -Encoding utf8
+        Write-Host "wrote $Notes from $range; edit it and rerun if the wording matters"
+    }
+    else {
+        $draftText = "Reasonix Studio $Version"
+    }
+    $notesText = $draftText
 }
-$notesText = Get-Content -LiteralPath $Notes -Raw
-if ([string]::IsNullOrWhiteSpace($notesText)) {
-    throw "release notes at $Notes are empty"
+else {
+    $notesText = Get-Content -LiteralPath $Notes -Raw
+    if ([string]::IsNullOrWhiteSpace($notesText)) {
+        throw "release notes at $Notes are empty"
+    }
 }
 
 Push-Location -LiteralPath $root
 try {
-    $localTag = & git tag --list $tag
-    if (-not $localTag) {
-        throw "tag $tag does not exist; create it on the release commit first: git tag $tag"
-    }
-    $tagCommit = (& git rev-list -n 1 $tag).Trim()
     $head = (& git rev-parse HEAD).Trim()
+    $short = $head.Substring(0, 7)
     $dirty = & git status --porcelain
-    if (-not $AllowUntagged) {
-        if ($tagCommit -ne $head) {
-            throw "HEAD is not $tag; build and publish from the tagged commit (or pass -AllowUntagged)"
+
+    # A bare run is the one a person is watching, so it closes the gaps it finds
+    # instead of reporting them. Committing is the first: a tag can only describe
+    # a commit, and the notes drafted above have to be part of it.
+    if ($bareRun -and -not $AllowUntagged -and $interactiveConsole -and $dirty) {
+        Write-Host ''
+        Write-Host "$($dirty.Count) file(s) are not committed:"
+        & git status --short | ForEach-Object { Write-Host "  $_" }
+        $default = "release $Version"
+        $answer = (Read-Host "commit them before releasing? [y/N] message: $default").Trim()
+        # Default no: the tree may hold work that is not this release, and this is
+        # the one step rerunning does not undo.
+        if ($answer -match '^(y|yes|是|好|提交)$') {
+            & git add -A
+            & git commit -m $default | Out-Null
+            $head = (& git rev-parse HEAD).Trim()
+            $short = $head.Substring(0, 7)
+            $dirty = & git status --porcelain
+            Write-Host "committed $short"
         }
-        if ($dirty) {
-            throw "the working tree has uncommitted changes; a release must be the tag (or pass -AllowUntagged)"
+    }
+
+    $localTag = & git tag --list $tag
+    $tagCommit = if ($localTag) { (& git rev-list -n 1 $tag).Trim() } else { $null }
+
+    # Second gap: the tag. A missing one is created at HEAD — a tag on another
+    # commit is left alone, because moving it rewrites what a release means.
+    if ($bareRun -and -not $AllowUntagged -and $interactiveConsole -and -not $localTag -and -not $dirty) {
+        $answer = (Read-Host "create tag $tag at ${short}? [Y/n]").Trim()
+        if ($answer -notmatch '^(n|no|否)$') {
+            & git tag $tag
+            $localTag = $tag
+            $tagCommit = $head
+            Write-Host "tagged $tag at $short (push it with: git push origin $tag)"
+        }
+    }
+    if (-not $tagCommit) { $tagCommit = $head }
+
+    # A named version means "ship this tag": anything else is a different build
+    # under the same number, so it is refused. A bare run means "pack what is
+    # here", which is what a double-click is for; it says what it found instead
+    # of refusing, and the release it would create is tagged at HEAD (above).
+    if (-not $AllowUntagged) {
+        if (-not $bareRun) {
+            if ($tagCommit -ne $head) {
+                throw "HEAD is not $tag; build and publish from the tagged commit (or pass -AllowUntagged)"
+            }
+            if ($dirty) {
+                throw "the working tree has uncommitted changes; a release must be the tag (or pass -AllowUntagged)"
+            }
+        }
+        else {
+            if (-not $localTag) {
+                Write-Warning "no local tag ${tag}: this builds the working tree; releasing it needs git tag ${tag} first"
+            }
+            elseif ($tagCommit -ne $head) {
+                Write-Warning "HEAD ($short) is not $tag ($($tagCommit.Substring(0, 7))): building the working tree, not the tag"
+            }
+            if ($dirty) {
+                Write-Warning 'the working tree has uncommitted changes; this build will not match any commit'
+            }
         }
     }
 }
 finally {
     Pop-Location
+}
+
+# Checked before the build, not at the signing step: the build in front of it is
+# several minutes of electron-builder, and a window opened by a double-click
+# cannot have MINISIGN_PRIVATE_KEY unless it was setx'ed beforehand — failing
+# afterwards wastes the only thing the person was waiting for.
+#
+# A double-clicked window has no environment at all, so each value is read from
+# the machine's own signing directory when the environment is silent. Both files
+# are written there by `go run ./cmd/sign genkey`, and the client only trusts
+# signatures from the key ID pinned in internal/platform/update/verify.go — so a
+# key found on disk is checked against that ID before anything is signed with it.
+$signingDir = Join-Path $env:USERPROFILE '.reasonix/studio-signing'
+if (-not $SkipSign) {
+    $keyFile = Join-Path $signingDir 'reasonix.key'
+    if ([string]::IsNullOrWhiteSpace($env:MINISIGN_PRIVATE_KEY) -and (Test-Path -LiteralPath $keyFile)) {
+        $env:MINISIGN_PRIVATE_KEY = (Get-Content -LiteralPath $keyFile -Raw).Trim()
+        Write-Host "signing key: $keyFile"
+    }
+    if ([string]::IsNullOrWhiteSpace($env:MINISIGN_PASSWORD)) {
+        $passwordFile = Join-Path $signingDir 'password.txt'
+        if (Test-Path -LiteralPath $passwordFile) {
+            $env:MINISIGN_PASSWORD = (Get-Content -LiteralPath $passwordFile -Raw).Trim()
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($env:MINISIGN_PRIVATE_KEY)) {
+        throw "MINISIGN_PRIVATE_KEY is empty and $signingDir has no reasonix.key, so nothing can be signed. Pass -SkipSign for a test build."
+    }
+
+    $pinned = Select-String -LiteralPath (Join-Path $root 'internal/platform/update/verify.go') `
+        -Pattern 'minisign public key: ([0-9A-F]{16})' | Select-Object -First 1
+    $publicFile = Join-Path $signingDir 'reasonix.pub'
+    if ($pinned -and (Test-Path -LiteralPath $publicFile)) {
+        $publicLine = Get-Content -LiteralPath $publicFile -TotalCount 1
+        $pinnedId = $pinned.Matches[0].Groups[1].Value
+        if ($publicLine -notmatch $pinnedId) {
+            throw "$publicFile is not the key internal/platform/update/verify.go pins ($pinnedId); every client would refuse these signatures"
+        }
+    }
 }
 
 # ----------------------------------------------------------------- staging ---
@@ -564,9 +925,19 @@ if (-not $SkipBuild) {
     Build-AppBundle -Version $Version -Architecture $Arch -DistDirectory $distPath
 }
 Assert-KernelCatalog -Unpacked (Join-Path $distPath 'win-unpacked') -Version $Version
+
+# CI reads the machine field of every PE in the bundle and refuses a set that
+# mixes architectures, because an emulated x64 binary still runs on ARM64 Windows
+# — the architecture a package claims has to come from the files. Same check
+# here, before the slow NSIS step rather than after it.
+Invoke-Native 'node' @(
+    'desktop/electron/packaging/pe.js',
+    (Join-Path $distPath 'win-unpacked'),
+    $Arch
+) $root
 $stage = Join-Path $distPath 'release'
 if (Test-Path -LiteralPath $stage) {
-    Get-ChildItem -LiteralPath $stage -File | Remove-Item -Force
+    Invoke-WithLockRetry { Get-ChildItem -LiteralPath $stage -File | Remove-Item -Force }
 }
 else {
     New-Item -ItemType Directory -Path $stage | Out-Null
@@ -586,7 +957,7 @@ if (-not $candidates) {
 }
 foreach ($candidate in $candidates) {
     $name = ConvertTo-ReleaseName $candidate.Name
-    Copy-Item -LiteralPath $candidate.FullName -Destination (Join-Path $stage $name) -Force
+    Invoke-WithLockRetry { Copy-Item -LiteralPath $candidate.FullName -Destination (Join-Path $stage $name) -Force }
 }
 
 $installer = Get-ChildItem -LiteralPath $stage -File -Filter '*-installer.exe' | Select-Object -First 1
@@ -668,12 +1039,34 @@ $token = "$(if ($env:GH_TOKEN) { $env:GH_TOKEN } else { $env:GITHUB_TOKEN })".Tr
 # The token is read first: being asked, saying yes, and only then learning there
 # is no token is a worse trade than being told up front.
 $shouldPublish = $Publish.IsPresent
-if (-not $shouldPublish -and -not $NoPublish) {
+if ($bareRun) {
+    # A release is a claim about a commit, so a bare run only offers to upload
+    # once the set it built is the tagged one. Anything else staged what is in
+    # the tree, and attaching that to a version number would be a lie the next
+    # client acts on.
+    $releaseable = $localTag -and $tagCommit -eq $head
+    if (-not $releaseable) {
+        $shouldPublish = $false
+    }
+    elseif (-not $shouldPublish -and -not $NoPublish -and $interactiveConsole) {
+        $answer = (Read-Host "publish $tag to $Repo now? [y/N]").Trim()
+        $shouldPublish = $answer -match '^(y|yes|是|好|发布)$'
+        if ($shouldPublish -and [string]::IsNullOrWhiteSpace($token)) {
+            # The last gap a one-click run can close: the token. Masked, and it
+            # lives only in this process.
+            $secure = Read-Host 'GitHub token with contents:write (Enter to skip publishing)' -AsSecureString
+            $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR(
+                [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+            if ([string]::IsNullOrWhiteSpace($token)) { $shouldPublish = $false }
+        }
+    }
+}
+elseif (-not $shouldPublish -and -not $NoPublish) {
     if ([string]::IsNullOrWhiteSpace($token)) {
         Write-Host ''
         Write-Host 'no GH_TOKEN or GITHUB_TOKEN in this shell, so publishing is off; the staged set stays local.'
     }
-    elseif ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+    elseif ($interactiveConsole) {
         $answer = Read-Host "publish $tag to $Repo now? [y/N]"
         $shouldPublish = $answer.Trim() -match '^(y|yes|是|好|发布)$'
     }
@@ -683,8 +1076,14 @@ if (-not $shouldPublish -and -not $NoPublish) {
 }
 if (-not $shouldPublish) {
     Write-Host ''
-    Write-Host "staged and signed in $stage; nothing was uploaded."
-    Write-Host "publish later with: ./scripts/publish-studio.ps1 $Version -SkipBuild -Publish"
+    Write-Host "staged $(if ($SkipSign) { 'but not signed' } else { 'and signed' }) in $stage; nothing was uploaded."
+    if ($bareRun -and -not $releaseable) {
+        Write-Host "this was the working tree, not a release: git tag $tag, then ./scripts/publish-studio.ps1 $Version -Publish"
+    }
+    else {
+        Write-Host "publish later with: ./scripts/publish-studio.ps1 $Version -SkipBuild -Publish"
+    }
+    Wait-BeforeClose
     return
 }
 if ([string]::IsNullOrWhiteSpace($token)) {
@@ -697,3 +1096,4 @@ Write-Host ''
 Write-Host "published $($release.html_url)"
 Write-Host "$($release.assets.Count) assets; latest.json is served from the release, so no mirror upload was needed"
 Write-Host 'detection reads this release immediately; the other platforms have no package until they get one'
+Wait-BeforeClose

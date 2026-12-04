@@ -22,6 +22,7 @@ var hostOnlyRoutes = []hostRoute{
 	{http.MethodPost, "/feedback/board/leave"},
 	{http.MethodPost, "/plugins/install"},
 	{http.MethodPost, "/plugins/enabled"},
+	{http.MethodPost, "/plugins/{name}/rpc"},
 	{http.MethodDelete, "/plugins/{name}"},
 	{http.MethodPost, "/mcp/install"},
 	{http.MethodPost, "/mcp/trust"},

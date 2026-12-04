@@ -28,6 +28,7 @@ func (s *Server) registerPluginRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /plugins/enabled", s.pluginEnabled)
 	mux.HandleFunc("DELETE /plugins/{name}", s.removePlugin)
 	mux.HandleFunc("GET /plugins/{name}/export", s.exportPlugin)
+	mux.HandleFunc("POST /plugins/{name}/rpc", s.pluginRPC)
 }
 
 type pluginView struct {

@@ -136,7 +136,11 @@ Every website build synchronizes missing published Studio releases before render
 
 It can also be started with no arguments at all — double-clicked, or right-click → Run with PowerShell.
 
-That run packs the working tree: it asks for the version (the newest `studio-v*` tag is the default), warns when HEAD is not that tag or the tree is dirty, and never uploads anything — a release is a claim about a commit, so it stages the set and prints the two commands that publish it.
+That run behaves as a guide: it asks for the version (the newest `studio-v*` tag is the default), drafts `release-notes/studio/<ver>.md` from the commits when that file is missing, prints what is uncommitted and offers to commit it.
+
+It then offers to create the tag at HEAD, builds, and finally offers to publish — asking for `GH_TOKEN` only when it is not already set.
+
+Every prompt defaults to the safe answer, and a run that names a version keeps the strict tag rules instead.
 
 Three details make it work: the file is UTF-8 **with a BOM** and carries no `#Requires` line, so Windows PowerShell 5.1 can parse it and hands the run to `pwsh` 7 instead of aborting.
 

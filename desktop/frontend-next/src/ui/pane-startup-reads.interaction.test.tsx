@@ -11,6 +11,11 @@ import type { WireEvent } from "../port/wire";
 import { Chrome } from "./Chrome";
 import { Pane, type PaneReport } from "./Pane";
 import { App } from "./App";
+import { setGitEnabled } from "../state/gitenabled";
+import { beforeEach } from "vitest";
+// Git reads are off unless the machine turned them on; these cases are the
+// ones that turn it on, so the tree they assert about is the one being read.
+beforeEach(() => { setGitEnabled(true); });
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.restoreAllMocks(); });
 Element.prototype.getAnimations ??= () => [];

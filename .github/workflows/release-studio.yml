@@ -1137,35 +1137,18 @@ jobs:
             go run ./cmd/sign verify "$f"
           done
 
-      # A chunked update beside the installer: the index of the signed portable
-      # tree and the chunks it is made of. It stays out of dist, which is what
-      # is counted and published as the release's artifacts.
-      - name: Build the Windows delta
-        env:
-          VERSION: ${{ needs.resolve.outputs.version }}
-          MINISIGN_PRIVATE_KEY: ${{ secrets.MINISIGN_PRIVATE_KEY }}
-          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
-        run: |
-          go run ./cmd/studio-delta build dist/ReasonixStudio-windows-amd64.zip "$VERSION" windows-amd64 delta
-          cd desktop
-          go run ./cmd/sign sign ../delta/windows-amd64/index.json.zst
-          go run ./cmd/sign verify ../delta/windows-amd64/index.json.zst
-
-      # Deltas are served from the mirror only, so a release that cannot reach
-      # it does not offer one: a client would fetch an index nobody uploaded.
-      # The same gate puts the mirror ahead of GitHub for every full artifact.
+      # No delta any more: chunks were served from the mirror, the mirror is
+      # gone, and the manifest no longer carries a delta index, so building one
+      # would be an index nobody reads. The installer and the zip are the update.
       - name: Generate manifest
         working-directory: desktop
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
-          HAS_R2: ${{ secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' && secrets.R2_ACCOUNT_ID != '' && secrets.R2_BUCKET != '' }}
         run: |
-          delta_dir=""
-          if [ "$HAS_R2" = "true" ]; then delta_dir=../delta; fi
-          go run ./cmd/studio-manifest ../dist "${{ needs.resolve.outputs.version }}" "${{ needs.resolve.outputs.tag }}" $delta_dir
+          go run ./cmd/studio-manifest ../dist "${{ needs.resolve.outputs.version }}" "${{ needs.resolve.outputs.tag }}"
 
-      # The manifest stays out of the GitHub release (it is mirrored to R2
-      # under <tag>/ below), and a stable release takes the repository's latest
+      # latest.json is a release asset (it is what an installed build reads for
+      # its own version), and a stable release takes the repository's latest
       # only when it is the highest stable studio tag.
       - name: Publish GitHub release
         env:

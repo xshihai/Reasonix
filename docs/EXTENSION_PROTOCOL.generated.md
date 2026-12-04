@@ -5,7 +5,7 @@
 - Protocol ID: `reasonix.extension.v2`
 - Protocol major: `2`
 - Schema: `internal/ext/extension/protocol/schema.generated.json`
-- Schema hash: `sha256:a0716fcfa8aab0f67a5c2299c4e6fa1573378e44c6050633a930d6d736f35fd7`
+- Schema hash: `sha256:8f5cdbc4400eaa8a0751148bb29313db2bec8fc4114dc016dda3e07aaed3a242`
 
 Within major v2 only optional fields, new enum values, and new methods may
 be added; existing required fields, directions, limits, error reasons, and
@@ -25,6 +25,7 @@ semantics never change.
 | `extension/provider/stream/end` | `extension_to_host_notification` | `provider` | `StreamEndParams` | `-` |
 | `extension/provider/stream/open` | `host_to_extension_request` | `provider` | `StreamOpenParams` | `StreamOpenResult` |
 | `extension/resources/changed` | `host_to_extension_notification` | `observation` | `ResourcesChangedParams` | `-` |
+| `extension/rpc/call` | `host_to_extension_request` | `ui` | `RPCallParams` | `RPCallResult` |
 | `extension/shutdown` | `host_to_extension_request` | `lifecycle` | `ShutdownParams` | `ShutdownResult` |
 | `extension/tool/call` | `host_to_extension_request` | `tool` | `ToolCallParams` | `ToolCallResult` |
 | `extension/ui/action` | `host_to_extension_request` | `ui` | `UIActionParams` | `UIActionResult` |

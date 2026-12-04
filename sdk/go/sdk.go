@@ -32,6 +32,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -151,6 +152,9 @@ type Options struct {
 	// Tools serves extension/tool/call, keyed by the tool names the manifest
 	// declares under runtime.tools.
 	Tools map[string]ToolFunc
+	// RPC serves extension/rpc/call: the methods a page of this plugin calls,
+	// keyed by the names the manifest declares under runtime.rpc.
+	RPC map[string]RPCHandler
 	// Shutdown runs on extension/shutdown, bounded by the host's
 	// TimeoutMillis. After it returns (or times out) the SDK answers
 	// {accepted:true} and closes the transport; the process should then
@@ -302,6 +306,7 @@ func Serve(ctx context.Context, h Handler, opts Options) error {
 	c.reqH[MethodExtensionUIAction] = s.withConnRequest(s.handleUIAction)
 	c.reqH[MethodExtensionUISubmit] = s.withConnRequest(s.handleUISubmit)
 	c.reqH[MethodExtensionToolCall] = s.withConnRequest(s.handleToolCall)
+	c.reqH[MethodExtensionRpcCall] = s.withConnRequest(s.handleRPCCall)
 	c.notH[MethodExtensionInitialized] = s.withConnNotification(s.handleInitialized)
 	c.notH[MethodExtensionEvent] = s.withConnNotification(s.handleEvent)
 	c.notH[MethodExtensionResourcesChanged] = s.withConnNotification(s.handleResourcesChanged)
@@ -559,6 +564,48 @@ func (HostUI) PublishNotification(ctx context.Context, sessionID string, generat
 		return fmt.Errorf("extension: invalid severity %q", p.Severity)
 	}
 	return publishSurface(ctx, sessionID, generation, surfaceID, UISurfaceNotification, p)
+}
+
+// UISlotWorkbench is the one slot a page stands in.
+const UISlotWorkbench = "workbench"
+
+// PublishView publishes or replaces a view surface: either a tree the host
+// draws with its own primitives, or — when Entry is set — a page the desktop
+// serves from this plugin's own origin and shows as a workbench tab.
+func (HostUI) PublishView(ctx context.Context, sessionID string, generation uint64, surfaceID string, p UIViewPayload) error {
+	_, err := publishView(ctx, sessionID, generation, surfaceID, p)
+	return err
+}
+
+// PublishPage publishes a workbench page. The entry is relative to the plugin
+// root; the host refuses anything that could climb out of it.
+func (HostUI) PublishPage(ctx context.Context, sessionID string, generation uint64, surfaceID, title, entry string) (accepted bool, err error) {
+	entry = strings.TrimSpace(entry)
+	if entry == "" {
+		return false, errors.New("extension: a page needs an entry")
+	}
+	if strings.ContainsAny(entry, "\\") || strings.HasPrefix(entry, "/") || strings.Contains(entry, "://") {
+		return false, fmt.Errorf("extension: page entry %q must be relative to the plugin root", entry)
+	}
+	if cleaned := path.Clean(entry); cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+		return false, fmt.Errorf("extension: page entry %q must stay inside the plugin root", entry)
+	}
+	return publishView(ctx, sessionID, generation, surfaceID, UIViewPayload{
+		Slot: UISlotWorkbench, Entry: entry, Title: title,
+	})
+}
+
+func publishView(ctx context.Context, sessionID string, generation uint64, surfaceID string, p UIViewPayload) (bool, error) {
+	if p.Entry == "" && len(p.Body) == 0 {
+		return false, errors.New("extension: a view needs a body or a page entry")
+	}
+	if p.Entry != "" && len(p.Body) > 0 {
+		return false, errors.New("extension: a page carries an entry, not a body")
+	}
+	if err := publishSurface(ctx, sessionID, generation, surfaceID, UISurfaceView, p); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func publishSurface(ctx context.Context, sessionID string, generation uint64, surfaceID string, kind UISurfaceKind, payload any) error {

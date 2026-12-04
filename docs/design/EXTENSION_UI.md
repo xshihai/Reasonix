@@ -164,12 +164,16 @@ POST /plugins/{plugin}/rpc
 
 ## Secrets
 
-1. The host MUST provide `host/secret/get`, `host/secret/set`, and `host/secret/delete`, scoped by
-   plugin and user.
-2. A plugin MAY store at most 16 keys of at most 8 KiB each.
-3. Values MUST be readable only by the extension process. They MUST NOT appear in a page, a
-   surface payload, a trajectory row, or a manifest.
-4. Uninstalling MUST delete the plugin's keys.
+1. The host stores per-user keys at `<reasonix-home>/plugin-secrets/<name>.json`, mode 0600, and
+   injects them into the runtime's environment at launch as `REASONIX_SECRET_<KEY>`.
+2. A plugin MAY store at most 16 keys of at most 8 KiB each, named `[A-Z][A-Z0-9_]*`. The name is
+   already an environment-variable segment, so no second transformation happens at launch.
+3. Injection happens only for a runtime whose manifest lists the `secrets` capability: a key file
+   left behind by a narrowed manifest hands nothing over.
+4. Values MUST NOT appear in a page, a surface payload, a trajectory row, a log line, or a manifest.
+5. Uninstalling MUST delete the file; disabling MUST keep it, because disabling keeps plugin data.
+6. Keys are read at launch. A runtime that needs rotation either restarts or, later, asks through
+   `host/secret/*`, which is not part of this layer.
 
 ## Distribution
 
@@ -221,10 +225,33 @@ A web surface SHOULD also declare a `commands` entry so a terminal user has a us
 | Layer | State |
 | --- | --- |
 | Manifest: `runtime.rpc`, `runtime.ui.surfaces`, `secrets` capability, install preview | Implemented in `internal/ext/pluginpkg` |
-| Broker: `POST /plugins/{plugin}/rpc`, quotas, one audit row per call | Not yet |
-| Placements: rail, composer, workbench tab, anchor | Not yet |
-| Web renderer: `reasonix-plugin://`, partition, navigation guard | Not yet |
-| Secrets: `host/secret/*` and per-user storage | Not yet, declarable in a manifest |
+| Secrets: per-user store, launch-time environment, uninstall cleanup | Implemented in `internal/ext/pluginpkg` + `sidecar` |
+| Broker: `extension/rpc/call`, per-extension quotas, `Client.CallRPC` | Implemented in `protocol` + `sidecar` |
+| Placements: rail, composer, workbench tab, anchor | Implemented in `src/ui/slots.ts`, `state/extension.ts`, `workbench_tabs.ts` |
+| Web renderer: `reasonix-plugin://`, partition, navigation guard, CSP | Implemented in `desktop/electron/src/pluginpages.js` |
+| Page transport: a view carrying `entry` publishes into a workbench tab | Implemented in `protocol.UIViewPayload`, `uihub`, `WorkbenchPanel` |
+| Secrets over `host/secret/*` (a rotation channel) | Deliberately absent: the store is read once at launch and folded into the child's environment, so there is no protocol method whose only job is moving a secret |
+| Worked example: `examples/tapd-board-kit` | Installable package + runtime that publishes its page and answers its broker call; `pluginpkg` and `serve` tests hold both halves |
 
-A manifest may declare `secrets` before the host answers it, because the capability list is
-what an install preview shows; the methods refuse with `unknown_method` until the layer lands.
+A page reaches the workbench as a `view` whose `slot` is `workbench` and whose `entry` names a
+file inside the plugin: the primitive `body` is omitted, because a page draws itself.
+
+The host serves that file from the plugin's own origin, in the same partition the page gets on
+every launch, and the tab's title comes from the view's `title`.
+
+A manifest may declare `runtime.rpc` before the plugin answers a call, because the method list is
+what an install preview shows; a call to an undeclared method refuses with `unknown_method`
+rather than leaving the host.
+
+`examples/tapd-board-kit` is the reference shape of a page plugin: `reasonix-plugin.json` declares
+one `workbench`/`web` surface and one RPC method, `web/` holds the page, and `sidecar/` publishes
+the view on `session.start` through `HostUI.PublishPage`.
+
+The page's data path is the broker end to end:
+
+1. `window.reasonix.rpc`, injected by `desktop/electron/src/pluginpreload.js`, reaches the main
+   process.
+2. The main process calls `POST /plugins/{name}/rpc` with the token it already holds.
+3. The kernel routes that into the runtime's `extension/rpc/call`.
+
+A page therefore never holds a credential and can only name methods on its own plugin.

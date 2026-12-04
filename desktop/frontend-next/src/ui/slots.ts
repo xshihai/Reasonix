@@ -8,12 +8,23 @@ import type { ExtensionSurface } from "../port/wire";
 export const SLOTS: { id: string; label: string }[] = [
   { id: "sidebar", label: "侧栏" },
   { id: "composer-trailing", label: "输入框上方" },
+  { id: "workbench", label: "工作台" },
 ];
 
 export const DEFAULT_SLOT = "sidebar";
 
+/** A whole page rather than a card in the rail. Only a surface with an entry
+ *  can ask for it, and the workbench opens it as a tab. */
+export const WORKBENCH_SLOT = "workbench";
+
 // Names the protocol uses for places this frontend draws under its own name.
-const ALIASES: Record<string, string> = { above_prompt: "composer-trailing" };
+// `anchor` is absent on purpose: a view that replaces a tool card says so with
+// `view.anchor`, so it never resolves through a slot name.
+const ALIASES: Record<string, string> = {
+  above_prompt: "composer-trailing",
+  rail: "sidebar",
+  composer: "composer-trailing",
+};
 
 /** key is how a placement is addressed: one extension's two surfaces can sit
  *  in different places, so the surface is the unit, not the plugin. */
@@ -24,8 +35,15 @@ export function key(ext: ExtensionSurface): string {
 /** placement resolves the three answers in order — what the user said, what the
  *  extension asked for, and where this frontend puts things it was told nothing
  *  about. A name none of us knows resolves to the default rather than nowhere. */
-export function placement(ext: ExtensionSurface, assigned: Record<string, string>): string {
+export function placement(ext: ExtensionSurface, assigned: Record<string, string> = {}): string {
   const asked = ext.view?.slot ?? "";
   const candidate = assigned[key(ext)] || ALIASES[asked] || asked || DEFAULT_SLOT;
   return SLOTS.some((s) => s.id === candidate) ? candidate : DEFAULT_SLOT;
 }
+
+/** isWorkbench reports whether the surface asked to be a page. Such a surface
+ *  is kept out of the rail and opened as a workbench tab instead. */
+export function isWorkbench(ext: ExtensionSurface, assigned: Record<string, string> = {}): boolean {
+  return placement(ext, assigned) === WORKBENCH_SLOT;
+}
+

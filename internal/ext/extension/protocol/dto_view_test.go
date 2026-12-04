@@ -134,3 +134,34 @@ func TestAViewIsEitherPlacedOrAnchored(t *testing.T) {
 		t.Fatal("a view claimed both a slot and an anchor")
 	}
 }
+
+// A page is a view that brings its own drawing: an entry the host serves from
+// the plugin's own origin. It stands in the workbench, and it replaces the
+// primitive tree rather than accompanying it.
+func TestAPageStandsInTheWorkbenchWithAnEntry(t *testing.T) {
+	page, err := decodeView(t, `{"slot":"workbench","entry":"web/index.html","title":"TAPD","body":[]}`)
+	if err != nil {
+		t.Fatalf("a page was refused: %v", err)
+	}
+	if page.Entry != "web/index.html" || page.Title != "TAPD" || len(page.Body) != 0 {
+		t.Fatalf("page = %+v", page)
+	}
+}
+
+func TestAPageIsRefusedWhereItCannotStandOrCouldClimbOut(t *testing.T) {
+	for name, body := range map[string]string{
+		"another slot":       `{"slot":"sidebar","entry":"web/index.html","body":[]}`,
+		"no slot at all":     `{"entry":"web/index.html","body":[]}`,
+		"a body as well":     `{"slot":"workbench","entry":"web/index.html","body":[{"kind":"divider"}]}`,
+		"parent step":        `{"slot":"workbench","entry":"../secrets.json","body":[]}`,
+		"absolute":           `{"slot":"workbench","entry":"/etc/passwd","body":[]}`,
+		"windows separator":  `{"slot":"workbench","entry":"web\\index.html","body":[]}`,
+		"a scheme":           `{"slot":"workbench","entry":"https://example.com/x","body":[]}`,
+		"nothing":            `{"slot":"workbench","entry":".","body":[]}`,
+		"a title without it": `{"slot":"workbench","title":"TAPD","body":[{"kind":"divider"}]}`,
+	} {
+		if _, err := decodeView(t, body); err == nil {
+			t.Errorf("%s was accepted; a page is a relative entry in the workbench and nothing else", name)
+		}
+	}
+}

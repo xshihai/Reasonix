@@ -8,6 +8,8 @@ export const ABOUT: Messages = {
   "about.an_earlier_version": { zh: "更早的版本", en: "An earlier version" },
   "about.cancel_download": { zh: "取消下载", en: "Cancel download" },
   "about.cannot_reach_the_version_index": { zh: "无法连接版本目录", en: "Cannot reach the version index" },
+  "about.check_for_updates": { zh: "检查更新", en: "Check for updates" },
+  "about.checking_for_updates": { zh: "检查中…", en: "Checking…" },
   "about.clear_it_now": { zh: "现在清除", en: "Clear it now" },
   "about.could_not_read_the_release": { zh: "无法读取 {v} 的发布信息", en: "Could not read the release details for {v}" },
   "about.current_version": { zh: "当前版本", en: "Current version" },

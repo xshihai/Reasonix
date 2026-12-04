@@ -10,6 +10,9 @@ export const WORKBENCH_ACTIONS: UIAction[] = [
   { id: "workbench.stage-all", kind: "kernel-mutation", target: "none", proof: "authority-effect" },
   { id: "workbench.open-with-menu", kind: "view", target: "none", proof: "interaction" },
   { id: "workbench.new", kind: "view", target: "none", proof: "interaction" },
+  // Turns the tree's git columns on for this machine, so it is a view change
+  // and not a kernel mutation: what it writes is a local preference.
+  { id: "workbench.git-enabled", kind: "view", target: "none", proof: "interaction" },
   { id: "workbench.launch-files", kind: "view", target: "none", proof: "interaction" },
   { id: "workbench.launch-recent", kind: "view", target: "entity", proof: "interaction" },
   { id: "workbench.change-fold", kind: "view", target: "none", proof: "interaction" },

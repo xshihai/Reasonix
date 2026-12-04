@@ -29,6 +29,11 @@ const { offerCleanup } = require("./legacy");
 const { stripPackageGrants, unpaintedWindowCause } = require("./packagegrants");
 const { BrowserProtocol } = require("./browserprotocol");
 const { BrowserViews } = require("./browserviews");
+const { registerPluginScheme, installPluginPages } = require("./pluginpages");
+
+// A plugin page's scheme must be declared before the app is ready; the handler
+// itself is installed with the other IPC surfaces.
+registerPluginScheme();
 const { startBrowserRelay } = require("./browserrelay");
 const { groundFor, themeSourceFor } = require("./ground");
 const { loadPrefs, savePrefs, pageSleepAfterMs, prefsFile, registerPrefs } = require("./prefs");
@@ -574,6 +579,9 @@ if (!primary) {
 
 app.whenReady().then(() => {
   if (!primary || quitting) return;
+  // A page's broker call is made here, with the token this process already
+  // holds, so a page never gets one of its own.
+  installPluginPages({ ipcMain, fromWindow, rpc: (plugin, method, args) => client.pluginRPC(plugin, method, args) });
   windowShortcut = createGlobalShortcut({
     globalShortcut,
     binding: savedPrefs[SHORTCUT_PREF] ?? "",

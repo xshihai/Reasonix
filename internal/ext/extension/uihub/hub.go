@@ -568,7 +568,13 @@ func decodePublishEvent(pluginID string, p protocol.UIPublishParams) (*event.Ext
 		}
 		out.Panel = panel
 	case protocol.UIViewPayload:
-		out.View = &event.ExtensionViewSurface{Slot: payload.Slot, Anchor: payload.Anchor, Body: redactViewNodes(payload.Body)}
+		out.View = &event.ExtensionViewSurface{
+			Slot:   payload.Slot,
+			Anchor: payload.Anchor,
+			Body:   redactViewNodes(payload.Body),
+			Entry:  payload.Entry,
+			Title:  secrets.RedactCredentials(payload.Title),
+		}
 	}
 	return out, nil
 }

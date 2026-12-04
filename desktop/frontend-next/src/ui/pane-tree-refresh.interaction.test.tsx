@@ -11,6 +11,11 @@ import { HttpError } from "../port/port";
 import type { AgentPort } from "../port/port";
 import type { WireEvent } from "../port/wire";
 import type { RuntimeView } from "../port/hub";
+import { setGitEnabled } from "../state/gitenabled";
+import { beforeEach } from "vitest";
+// Git reads are off unless the machine turned them on; these cases are the
+// ones that turn it on, so the tree they assert about is the one being read.
+beforeEach(() => { setGitEnabled(true); });
 
 afterEach(() => {
   cleanup();

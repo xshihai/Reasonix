@@ -158,6 +158,7 @@ type Client struct {
 	streams          StreamRouter
 	streamsMu        sync.RWMutex
 	onCrash          func(error)
+	rpc              *rpcLimiter
 	initResult       protocol.InitializeResult
 
 	mu       sync.Mutex
@@ -240,6 +241,7 @@ func newClient(p *process, opts ClientOptions) *Client {
 		ui:               ui,
 		streams:          streams,
 		onCrash:          opts.OnCrash,
+		rpc:              newRPCLimiter(nil),
 		serveExited:      make(chan struct{}),
 	}
 	c.conn = rpcwire.NewConn(p.stdout, p.stdin, rpcwire.Options{
@@ -597,6 +599,74 @@ func (c *Client) NotifyResourcesChanged(paths []string) error {
 		return err
 	}
 	return c.conn.Notify(string(protocol.MethodExtensionResourcesChanged), protocol.ResourcesChangedParams{Paths: paths})
+}
+
+// CallRPC forwards one brokered data call from a plugin surface to the runtime.
+// The manifest's runtime.rpc list is the caller-facing contract, so a method
+// outside it is refused here instead of being sent and refused later: the
+// broker's rpc.denied and the runtime's rpc.unknown_method stay distinct.
+func (c *Client) CallRPC(ctx context.Context, params protocol.RPCallParams) (protocol.RPCallResult, error) {
+	started := time.Now()
+	res, err := c.callRPC(ctx, params)
+	// One line per call, whatever the outcome: a page that talks to its own
+	// process leaves this as the only record that it did, and how it went.
+	slog.Info("extension rpc",
+		"plugin", c.pluginID, "method", params.Method, "surface", params.Surface,
+		"ms", time.Since(started).Milliseconds(), "args", len(params.Args), "bytes", len(res.Result),
+		"outcome", rpcOutcome(err))
+	return res, err
+}
+
+func rpcOutcome(err error) string {
+	if err == nil {
+		return "ok"
+	}
+	var pe *protocol.ProtocolError
+	if errors.As(err, &pe) {
+		return string(pe.Reason)
+	}
+	return err.Error()
+}
+
+func (c *Client) callRPC(ctx context.Context, params protocol.RPCallParams) (protocol.RPCallResult, error) {
+	if err := c.readyErr(); err != nil {
+		return protocol.RPCallResult{}, err
+	}
+	if !declaresRPC(c.rt, params.Method) {
+		return protocol.RPCallResult{}, &protocol.ProtocolError{Reason: protocol.ErrUnknownMethod, Message: "method is not declared in runtime.rpc"}
+	}
+	release, busy, limited := c.rpc.enter()
+	if busy {
+		return protocol.RPCallResult{}, ErrBrokerBusy
+	}
+	if limited {
+		return protocol.RPCallResult{}, ErrBrokerRateLimited
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(ctx, rpcCallTimeout)
+	defer cancel()
+	raw, err := c.conn.Request(ctx, string(protocol.MethodExtensionRPCCall), params)
+	if err != nil {
+		return protocol.RPCallResult{}, mapRequestError(err)
+	}
+	decoded, err := protocol.DecodeHostRequestResult(protocol.MethodExtensionRPCCall, raw)
+	if err != nil {
+		return protocol.RPCallResult{}, &protocol.ProtocolError{Reason: protocol.ErrProtocolError, Message: "invalid rpc result: " + err.Error()}
+	}
+	return decoded.(protocol.RPCallResult), nil
+}
+
+// declaresRPC reports whether a manifest admitted the method to its pages.
+func declaresRPC(rt *pluginpkg.RuntimeSpec, method string) bool {
+	if rt == nil || method == "" {
+		return false
+	}
+	for _, declared := range rt.RPC {
+		if declared == method {
+			return true
+		}
+	}
+	return false
 }
 
 // UIAction invokes one handshake-declared UI action on the sidecar.

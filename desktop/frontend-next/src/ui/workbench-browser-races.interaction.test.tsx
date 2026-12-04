@@ -44,6 +44,11 @@ import { useState } from 'react';
 import { waitFor } from '@testing-library/react';
 import { Pane } from './Pane';
 import type { WireEvent } from '../port/wire';
+import { setGitEnabled } from "../state/gitenabled";
+import { beforeEach } from "vitest";
+// Git reads are off unless the machine turned them on; these cases are the
+// ones that turn it on, so the tree they assert about is the one being read.
+beforeEach(() => { setGitEnabled(true); });
 const paneProps = { title: 'w', active: true, visible: true, sideHost: null, side: false, onFocus() {}, onReport() {}, onSessionChanged() {}, pulse: 0, findPulse: 0, onSettings() {}, needsProject: false, onOpenProject() {}, onKeepHere() {}, theme: 'dark' as const, dockW: 560, dockMax: 880, onDockW() {} };
 it.each(['before', 'after'])('keeps Files visible when Pane receives browser_tabs_changed %s the response', async (order) => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);

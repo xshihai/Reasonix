@@ -9,8 +9,9 @@ import * as hostModule from "../port/host";
 import { SsePort } from "../port/sse";
 import { WorkbenchPanel } from "./WorkbenchPanel";
 import { unseenPageOpenings } from "./browser_open";
+import { setGitEnabled } from "../state/gitenabled";
 
-afterEach(() => { cleanup(); localStorage.clear(); });
+afterEach(() => { cleanup(); localStorage.clear(); setGitEnabled(false); });
 
 describe("WorkbenchPanel", () => {
   it("opens workspace files as tabs and saves what was typed in the editor", async () => {
@@ -358,8 +359,19 @@ describe("WorkbenchPanel", () => {
     expect(screen.queryByRole("group", { name: "开始" })).toBeNull();
   });
 
-  it("opens the file explorer from the launcher, which carries the session's change count", async () => {
-    const user = userEvent.setup();
+  it("opens a plugin page as its own tab, in the slot the page draws itself into", async () => {
+    const props = { port: new MockPort(), manual: true, shown: true, scheme: "dark" as const, changes: [], onCloseManual: vi.fn(), onSurfaces: vi.fn(), onExternal: vi.fn() };
+    const pages = [{ pluginId: "tapd", surfaceId: "board", title: "TAPD 看板", entry: "web/index.html" }];
+    const { container, rerender } = render(<WorkbenchPanel {...props} tabs={[]} pluginPages={pages} />);
+    expect(screen.getByRole("tab", { name: "TAPD 看板" })).toBeTruthy();
+    expect(container.querySelector('[data-plugin="tapd"]')).toBeTruthy();
+    // A tab with no page behind it is not a tab the workbench can show.
+    rerender(<WorkbenchPanel {...props} tabs={[]} pluginPages={[]} />);
+    expect(screen.queryByRole("tab", { name: "TAPD 看板" })).toBeNull();
+  });
+
+  it("opens the file explorer from the launcher, which carries the session's change count", async () => {    const user = userEvent.setup();
+    setGitEnabled(true);
     const changes = [{ path: "a.txt", status: "M" }] as never;
     const props = { port: new MockPort(), manual: true, shown: false, scheme: "dark" as const, changes, onCloseManual: vi.fn(), onSurfaces: vi.fn(), onExternal: vi.fn() };
     const { container } = render(<WorkbenchPanel {...props} tabs={[]} />);

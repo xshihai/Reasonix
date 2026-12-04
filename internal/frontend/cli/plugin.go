@@ -1,14 +1,17 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reasonix/internal/base/textutil"
+	"slices"
 	"strings"
 
 	"reasonix/internal/contract/config"
@@ -39,6 +42,8 @@ func pluginCommand(args []string) int {
 		return pluginSetEnabledCommand(args[1:], false)
 	case "doctor":
 		return pluginDoctorCommand(args[1:])
+	case "secret":
+		return pluginSecretCommand(args[1:])
 	case "migrate":
 		return pluginMigrateCommand(args[1:])
 	case "help", "--help", "-h":
@@ -60,6 +65,9 @@ func pluginUsage() {
   reasonix plugin disable <name>
   reasonix plugin remove <name> --yes
   reasonix plugin doctor <name>
+  reasonix plugin secret list <name>
+  reasonix plugin secret set <name> <KEY>      (value read from stdin)
+  reasonix plugin secret delete <name> <KEY>
   reasonix plugin migrate <name> --to-v2`)
 }
 
@@ -247,12 +255,128 @@ func pluginShowCommand(args []string) int {
 		p.Name, p.Version, p.Enabled, p.ManifestKind, root, p.Source, summary.Skills, summary.Agents, summary.Commands, summary.Prompts, summary.Hooks, summary.MCPServers, summary.Themes)
 	if summary.Runtime {
 		fmt.Print(pluginpkg.RuntimeTrustText(pkg.Manifest.Runtime))
+		printPluginSecretSummary(p.Name, pkg.Manifest.Runtime)
 	}
 	printPluginInventory(p.Name, pkg.InventoryForDisplay())
 	for _, warning := range pluginpkg.DisplayLines(warnings) {
 		fmt.Println("warning:", warning)
 	}
 	return 0
+}
+
+// pluginSecretCommand manages the per-user keys a plugin's runtime reads from
+// its environment. Values never leave the store: list prints names, and set
+// reads the value from stdin so it lands in neither argv nor shell history.
+func pluginSecretCommand(args []string) int {
+	if len(args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: reasonix plugin secret <list|set|delete> <name> [KEY]")
+		return 2
+	}
+	action, name := args[0], args[1]
+	home := config.ReasonixHomeDir()
+	p, ok, err := findInstalledPlugin(name)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if !ok {
+		fmt.Fprintf(os.Stderr, "plugin %q is not installed\n", name)
+		return 1
+	}
+	switch action {
+	case "list":
+		values, err := pluginpkg.LoadSecrets(home, p.Name)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if len(values) == 0 {
+			fmt.Printf("plugin %s: no keys stored\n", p.Name)
+		} else {
+			fmt.Printf("plugin %s: %d keys\n", p.Name, len(values))
+			for _, key := range values.Names() {
+				fmt.Println("  " + key)
+			}
+		}
+	case "set":
+		if len(args) != 3 {
+			fmt.Fprintln(os.Stderr, "usage: reasonix plugin secret set <name> <KEY>")
+			return 2
+		}
+		value, err := readPluginSecretValue()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		if err := pluginpkg.SetSecret(home, p.Name, args[2], value); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Printf("stored %s for %s; a running runtime receives it at its next start\n", args[2], p.Name)
+	case "delete", "remove":
+		if len(args) != 3 {
+			fmt.Fprintln(os.Stderr, "usage: reasonix plugin secret delete <name> <KEY>")
+			return 2
+		}
+		removed, err := pluginpkg.DeleteSecret(home, p.Name, args[2])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if !removed {
+			fmt.Fprintf(os.Stderr, "plugin %s holds no key %s\n", p.Name, args[2])
+			return 1
+		}
+		fmt.Printf("deleted %s for %s\n", args[2], p.Name)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown plugin secret action %q\n", action)
+		return 2
+	}
+	if (action == "set") && !runtimeDeclaresSecrets(home, p) {
+		fmt.Fprintf(os.Stderr, "warning: %s does not declare the secrets capability, so its runtime is not handed these keys\n", p.Name)
+	}
+	return 0
+}
+
+func runtimeDeclaresSecrets(home string, p pluginpkg.InstalledPlugin) bool {
+	pkg, _, err := pluginpkg.ParseDir(pluginpkg.ResolveRoot(home, p.Root))
+	if err != nil || pkg.Manifest.Runtime == nil {
+		return false
+	}
+	return slices.Contains(pkg.Manifest.Runtime.Capabilities, "secrets")
+}
+
+// readPluginSecretValue reads one line from stdin. It is a line and not a flag
+// on purpose: argv is visible to every process on the machine.
+func readPluginSecretValue() (string, error) {
+	fmt.Fprintln(os.Stderr, "value (one line on stdin):")
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	line = strings.TrimRight(line, "\r\n")
+	if strings.TrimSpace(line) == "" {
+		return "", errors.New("no value on stdin")
+	}
+	return line, nil
+}
+
+// printPluginSecretSummary states how many keys the host holds, never which
+// values they are.
+func printPluginSecretSummary(name string, rt *pluginpkg.RuntimeSpec) {
+	if rt == nil || !slices.Contains(rt.Capabilities, "secrets") {
+		return
+	}
+	values, err := pluginpkg.LoadSecrets(config.ReasonixHomeDir(), name)
+	if err != nil {
+		fmt.Printf("secrets: unreadable (%v)\n", err)
+		return
+	}
+	if len(values) == 0 {
+		fmt.Printf("secrets: none stored (reasonix plugin secret set %s <KEY>)\n", name)
+		return
+	}
+	fmt.Printf("secrets: %d keys - %s\n", len(values), strings.Join(values.Names(), ", "))
 }
 
 func printPluginInventory(pluginName string, inv pluginpkg.Inventory) {

@@ -11,8 +11,13 @@ import (
 )
 
 var (
-	maxReplaceRetries = 12
-	replaceRetryBase  = 20 * time.Millisecond
+	// A reader on Windows opens without delete sharing, so a rename cannot land
+	// while one is open. A tight reader loop leaves gaps of microseconds, so the
+	// budget counts attempts and the backoff is capped, keeping the worst case
+	// near a second rather than minutes.
+	maxReplaceRetries = 60
+	replaceRetryBase  = 10 * time.Millisecond
+	replaceRetryCap   = 60 * time.Millisecond
 
 	// renameFile is a test seam: the two rename failure classes ReplaceFile
 	// distinguishes (transient lock vs cross-device) cannot be provoked
@@ -253,7 +258,7 @@ func replaceFile(tmp, dest string, allowCrossDeviceCopy bool, validate func() er
 		if attempt >= maxReplaceRetries || !fileExists(tmp) {
 			return err
 		}
-		time.Sleep(time.Duration(attempt+1) * replaceRetryBase)
+		time.Sleep(retryPause(attempt))
 	}
 }
 
@@ -271,13 +276,23 @@ func Remove(path string) error {
 		if attempt >= maxReplaceRetries {
 			return err
 		}
-		time.Sleep(time.Duration(attempt+1) * replaceRetryBase)
+		time.Sleep(retryPause(attempt))
 	}
 }
 
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// retryPause grows the wait between attempts and then holds it at the cap, so a
+// long lock is waited out without a handful of attempts turning into a stall.
+func retryPause(attempt int) time.Duration {
+	wait := time.Duration(attempt+1) * replaceRetryBase
+	if wait > replaceRetryCap {
+		return replaceRetryCap
+	}
+	return wait
 }
 
 // copyOnto is the non-atomic last resort for hosts whose filesystem cannot

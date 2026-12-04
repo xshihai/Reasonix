@@ -44,6 +44,7 @@ const (
 	MethodExtensionProviderStreamEnd    = "extension/provider/stream/end"
 	MethodExtensionProviderStreamOpen   = "extension/provider/stream/open"
 	MethodExtensionResourcesChanged     = "extension/resources/changed"
+	MethodExtensionRpcCall              = "extension/rpc/call"
 	MethodExtensionShutdown             = "extension/shutdown"
 	MethodExtensionToolCall             = "extension/tool/call"
 	MethodExtensionUIAction             = "extension/ui/action"
@@ -441,6 +442,19 @@ type ResourcesChangedParams struct {
 	Paths []string `json:"paths"`
 }
 
+// RPCallParams is a generated Extension Protocol v2 wire DTO.
+type RPCallParams struct {
+	Method    string          `json:"method" validate:"nonempty"`
+	Surface   string          `json:"surface"`
+	Args      json.RawMessage `json:"args,omitempty"`
+	RequestID string          `json:"requestId,omitempty"`
+}
+
+// RPCallResult is a generated Extension Protocol v2 wire DTO.
+type RPCallResult struct {
+	Result json.RawMessage `json:"result"`
+}
+
 // ShutdownParams is a generated Extension Protocol v2 wire DTO.
 type ShutdownParams struct {
 	TimeoutMillis int `json:"timeoutMillis" validate:"min=0"`
@@ -698,6 +712,8 @@ type UIViewPayload struct {
 	Slot   string   `json:"slot,omitempty"`
 	Anchor string   `json:"anchor,omitempty"`
 	Body   []UINode `json:"body"`
+	Entry  string   `json:"entry,omitempty"`
+	Title  string   `json:"title,omitempty"`
 }
 
 // UINode is a generated Extension Protocol v2 wire DTO.

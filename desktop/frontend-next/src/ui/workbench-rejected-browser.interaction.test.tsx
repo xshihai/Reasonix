@@ -6,6 +6,11 @@ import { WorkbenchPanel } from "./WorkbenchPanel";
 import { MockPort } from "../port/mock";
 import { SsePort } from "../port/sse";
 import { openPage, unseenPageOpenings } from "./browser_open";
+import { setGitEnabled } from "../state/gitenabled";
+import { beforeEach } from "vitest";
+// Git reads are off unless the machine turned them on; these cases are the
+// ones that turn it on, so the tree they assert about is the one being read.
+beforeEach(() => { setGitEnabled(true); });
 
 const page = { id: "b1", target: "t1", url: "https://example.com", title: "Failed page", active: false };
 const other = { ...page, id: "b2", target: "t2", title: "Agent page", active: true };

@@ -71,6 +71,7 @@ export const initialState: SessionState = {
   browserTabsMoved: 0,
   panels: [],
   views: [],
+  workbench: [],
   takeovers: {},
 };
 
