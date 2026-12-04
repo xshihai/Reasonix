@@ -796,7 +796,10 @@ Push-Location -LiteralPath $root
 try {
     $head = (& git rev-parse HEAD).Trim()
     $short = $head.Substring(0, 7)
-    $dirty = & git status --porcelain
+    # Wrapped: one changed file comes back as a single string, and under
+    # StrictMode Latest a string has no .Count — which is how the notes draft
+    # just written killed the run at the "N file(s) are not committed" line.
+    $dirty = @(& git status --porcelain)
 
     # A bare run is the one a person is watching, so it closes the gaps it finds
     # instead of reporting them. Committing is the first: a tag can only describe
@@ -814,7 +817,7 @@ try {
             & git commit -m $default | Out-Null
             $head = (& git rev-parse HEAD).Trim()
             $short = $head.Substring(0, 7)
-            $dirty = & git status --porcelain
+            $dirty = @(& git status --porcelain)
             Write-Host "committed $short"
         }
     }
@@ -986,9 +989,9 @@ else {
     if ([string]::IsNullOrWhiteSpace($env:MINISIGN_PRIVATE_KEY)) {
         throw 'MINISIGN_PRIVATE_KEY is empty, so nothing can be signed; set it (and MINISIGN_PASSWORD) or pass -SkipSign'
     }
-    $toSign = Get-ChildItem -LiteralPath $stage -File |
+    $toSign = @(Get-ChildItem -LiteralPath $stage -File |
         Where-Object { -not $_.Name.EndsWith('.minisig') } |
-        Select-Object -ExpandProperty FullName
+        Select-Object -ExpandProperty FullName)
     $desktop = Join-Path $root 'desktop'
     Invoke-Native 'go' (@('run', './cmd/sign', 'sign') + $toSign) $desktop
     foreach ($file in $toSign) {
@@ -1094,6 +1097,6 @@ $release = Publish-Release -Token $token -Tag $tag -Title $title -Body $body `
     -TargetCommit $tagCommit -StageDirectory $stage
 Write-Host ''
 Write-Host "published $($release.html_url)"
-Write-Host "$($release.assets.Count) assets; latest.json is served from the release, so no mirror upload was needed"
+Write-Host "$(@($release.assets).Count) assets; latest.json is served from the release, so no mirror upload was needed"
 Write-Host 'detection reads this release immediately; the other platforms have no package until they get one'
 Wait-BeforeClose
