@@ -1056,7 +1056,7 @@ The input's accessible name, entered text, queue content, IME handling and
 send shortcuts stay unchanged. Turning the hint back on restores the
 responsive guidance at the theme's normal contrast.
 
-Remembered projects have Move up / Move down in their project menu. Open it with the keyboard, navigate with arrows or Home/End, and use Escape to return to the trigger. Moving a project changes sidebar order without changing the launch project.
+Remembered projects have Move up / Move down / Move to top / Move to bottom in their project menu. Open it with the keyboard, navigate with arrows or Home/End, and use Escape to return to the trigger. Moving a project changes sidebar order without changing the launch project.
 
 Studio remembers which local and remote projects you collapse in the sidebar,
 including Collapse all / Expand all, when you reopen it in the same browser or

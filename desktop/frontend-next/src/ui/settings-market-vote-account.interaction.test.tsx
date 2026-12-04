@@ -12,6 +12,8 @@ import type { AccountState, AgentPort, SessionStatus, MarketVote } from "../port
 
 // These exercise the account login and sign-out flow, which the shipped build hides.
 vi.mock("../accountchannel", () => ({ ACCOUNT_RETIRED: false }));
+// And the community market, which the shipped build also hides.
+vi.mock("../communitychannel", () => ({ COMMUNITY_RETIRED: false }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

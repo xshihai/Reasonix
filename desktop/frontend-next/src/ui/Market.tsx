@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { COMMUNITY_RETIRED } from "../communitychannel";
 import { t } from "../i18n";
 import { reason } from "../i18n/kernel";
 import { HttpError } from "../port/http_error";
@@ -405,7 +406,7 @@ export function MarketGroup({ port, onInstalled, onViewInstalled, account, onSig
           ))}
         </div>
       ) : (
-        account !== null && (
+        !COMMUNITY_RETIRED && account !== null && (
           <div className="mkt-signin">
             <span>{t("ext.sign_in_to_publish_skills")}</span>
             <button className="act" data-action="market.signin" onClick={onSignIn}>
@@ -427,7 +428,8 @@ export function MarketGroup({ port, onInstalled, onViewInstalled, account, onSig
 }
 
 export function ExtTabs({ at, onPick, disabled }: { at: "installed" | "market"; onPick: (at: "installed" | "market") => void; disabled?: boolean }) {
-  const tabs: ["installed" | "market", string][] = [["installed", "ext.installed"], ["market", "ext.discover"]];
+  const tabs = ([["installed", "ext.installed"], ["market", "ext.discover"]] as const)
+    .filter(([id]) => !COMMUNITY_RETIRED || id !== "market");
   return (
     <div className="seg mkt-tabs" data-text role="tablist" aria-label={t("ext.extension")} onKeyDown={arrowTabs}>
       {tabs.map(([id, name]) => (

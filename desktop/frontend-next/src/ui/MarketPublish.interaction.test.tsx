@@ -8,6 +8,8 @@ import { MockPort } from "../port/mock";
 import { HttpError } from "../port/port";
 import type { AgentPort } from "../port/port";
 
+vi.mock("../communitychannel", () => ({ COMMUNITY_RETIRED: false }));
+
 afterEach(cleanup);
 
 const signedIn = { signedIn: true, user: { handle: "demo", email: "demo@example.com", label: "demo" } };

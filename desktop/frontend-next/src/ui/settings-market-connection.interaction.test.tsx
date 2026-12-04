@@ -8,6 +8,8 @@ import { MockPort } from "../port/mock";
 import { MockHub } from "../port/mock_hub";
 import type { AgentPort, MarketPlan, SessionStatus } from "../port/port";
 
+vi.mock("../communitychannel", () => ({ COMMUNITY_RETIRED: false }));
+
 afterEach(cleanup);
 
 function draw(port: AgentPort, onChanged: () => void) {

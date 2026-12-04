@@ -11,13 +11,14 @@ afterEach(cleanup);
 function draw(reject = false, remembered = true) {
   const tree: TreeWorkspace[] = ["a", "b", "c"].map((name) => ({ root: "/" + name, name, remembered, sessions: [] }));
   const moveWorkspace = reject ? vi.fn().mockRejectedValue(new Error("write failed")) : vi.fn().mockResolvedValue(undefined);
+  const placeWorkspace = reject ? vi.fn().mockRejectedValue(new Error("write failed")) : vi.fn().mockResolvedValue(undefined);
   const reload = vi.fn().mockResolvedValue(undefined);
   const onError = vi.fn();
-  render(<Workspaces hub={{ moveWorkspace } as never} tree={tree} treeRead runtimes={[]} active=""
+  render(<Workspaces hub={{ moveWorkspace, placeWorkspace } as never} tree={tree} treeRead runtimes={[]} active=""
     folded={new Set()} onFold={() => {}} reload={reload} onOpen={async () => {}} onFocus={() => {}}
     onClose={async () => {}} liveIds={() => []} runs={{}} onRename={() => {}} onError={onError}
     adder={{ add: () => {}, close: () => {}, at: null } as never} />);
-  return { moveWorkspace, reload, onError };
+  return { moveWorkspace, placeWorkspace, reload, onError };
 }
 
 it("moves a project through the host and reloads canonical tree order", async () => {
@@ -36,9 +37,26 @@ it("disables moves beyond the first and last remembered projects", async () => {
   draw();
   await userEvent.click(screen.getByRole("button", { name: "项目操作：a" }));
   expect((screen.getByRole("menuitem", { name: "上移" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("menuitem", { name: "到顶部" }) as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByRole("menuitem", { name: "下移" }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole("menuitem", { name: "到底部" }) as HTMLButtonElement).disabled).toBe(false);
   await userEvent.click(screen.getByRole("button", { name: "项目操作：c" }));
   expect((screen.getByRole("menuitem", { name: "下移" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("menuitem", { name: "到底部" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("menuitem", { name: "到顶部" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("places a project at the top or the bottom of the remembered list", async () => {
+  const { placeWorkspace, reload } = draw();
+  await userEvent.click(screen.getByRole("button", { name: "项目操作：b" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "到顶部" }));
+  await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  expect(placeWorkspace).toHaveBeenLastCalledWith("/b", "/a");
+  expect(screen.queryByRole("menu")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "项目操作：a" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "到底部" }));
+  await waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+  expect(placeWorkspace).toHaveBeenLastCalledWith("/a", "");
 });
 
 it("reports a host write failure without pretending the order changed", async () => {

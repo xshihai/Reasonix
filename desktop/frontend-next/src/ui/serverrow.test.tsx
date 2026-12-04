@@ -46,6 +46,14 @@ describe("what a failed server's row claims", () => {
   });
 });
 
+describe("a server that is already connected", () => {
+  it.each(["ready", "standby"])("still offers a way to connect again (%s)", (state) => {
+    const html = draw(entry({ state, tools: 4 }));
+    expect(html).toContain('data-action="mcp.retry"');
+    expect(html).toContain(state === "standby" ? "立即连接" : "重连");
+  });
+});
+
 describe("a server awaiting launch approval", () => {
  it.each([false, true])("does not offer reconnect when enabled=%s", (enabled) => {
   const html = draw(entry({ state: "pending", enabled, source: "project_config" }));

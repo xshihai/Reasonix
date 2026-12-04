@@ -11,6 +11,8 @@ import { MockHub } from "../port/mock_hub";
 import { boot, STORAGE, t } from "../i18n";
 import type { AgentPort, MarketPlan, MarketPublished, SessionStatus } from "../port/port";
 
+vi.mock("../communitychannel", () => ({ COMMUNITY_RETIRED: false }));
+
 afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.setItem(STORAGE, "zh"); boot(); });
 
 const account = (handle = "demo") => ({ signedIn: true, user: { handle, email: `${handle}@example.com`, label: handle } });

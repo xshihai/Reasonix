@@ -9,6 +9,9 @@ import type { AgentPort, PluginPlan, SessionStatus } from "../port/port";
 import { MockPort } from "../port/mock";
 import { MockHub } from "../port/mock_hub";
 
+// The market tab this exercises is hidden in the shipped build.
+vi.mock("../communitychannel", () => ({ COMMUNITY_RETIRED: false }));
+
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function draw(at?: string, port = new MockPort() as unknown as AgentPort) {

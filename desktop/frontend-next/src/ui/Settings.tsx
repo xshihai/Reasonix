@@ -5,6 +5,7 @@ import { WindowControls, zoomOnTitleBar } from "./WindowControls";
 import { useModalFocus } from "./useModalFocus";
 import { SettingsLeaveContext, useSettingsLeave } from "./SettingsLeave";
 import { t } from "../i18n";
+import { COMMUNITY_RETIRED } from "../communitychannel";
 import { listenAction } from "./listen";
 import { useRuntimeReload } from "./RuntimeReload";
 import type { CapabilityScope, McpEntry, ModelEntry, PluginPackage, SkillEntry } from "../port/port";
@@ -116,7 +117,7 @@ export function Settings({ hub, onError, port, networkPort, localWorkspacePort, 
   const [remoteBook, setRemoteBook] = useState<RemoteHost[] | null>(null);
   const [packages, setPackages] = useState<PluginPackage[]>([]);
   const [addingPkg, setAddingPkg] = useState<false | "source" | "folder">(false);
-  const [extTab, setExtTab] = useState<"installed" | "market">(openedAnchor === "market" ? "market" : "installed");
+  const [extTab, setExtTab] = useState<"installed" | "market">(openedAnchor === "market" && !COMMUNITY_RETIRED ? "market" : "installed");
   const [installedTarget, setInstalledTarget] = useState<{ kind: string; name: string } | null>(null);
   const [extRefreshing, setExtRefreshing] = useState(false);
   const [extErrors, setExtErrors] = useState<Partial<Record<"mcp" | "packages" | "skills", string>>>({});
@@ -326,7 +327,7 @@ export function Settings({ hub, onError, port, networkPort, localWorkspacePort, 
       if (target) setPages((p) => ({ ...p, [section]: target }));
       setQuery("");
       setLanded(anchor);
-      if (section === "ext") setExtTab(anchor === "market" ? "market" : "installed");
+      if (section === "ext") setExtTab(anchor === "market" && !COMMUNITY_RETIRED ? "market" : "installed");
     };
     if (section === at && anchor !== "persona") land();
     else navigation.leave(land);
@@ -473,11 +474,11 @@ export function Settings({ hub, onError, port, networkPort, localWorkspacePort, 
               <div className="ext-bar">
                 <ExtTabs at={extTab} disabled={updatingPkg.applying} onPick={(tab) => { setInstalledTarget(null); setExtTab(tab); }} />
                 {scope && <span className="ext-scope"><ScopePill scope={scope} scopes={scopes} onPick={setScopeAt} /></span>}
-                <ExtAddMenu disabled={updatingPkg.applying} offer={new Set<ExtAddWay>(["market", ...(updatingPkg.name ? [] : ["source", "folder"] as const), ...(live ? ["service"] as const : [])])}
+                <ExtAddMenu disabled={updatingPkg.applying} offer={new Set<ExtAddWay>([...(COMMUNITY_RETIRED ? [] : ["market"] as const), ...(updatingPkg.name ? [] : ["source", "folder"] as const), ...(live ? ["service"] as const : [])])}
                   onPick={(way) => { setInstalledTarget(null); setExtTab(way === "market" ? "market" : "installed"); if (way === "service") setAdding(true); else if (way !== "market") setAddingPkg(way); }} />
               </div>
               {extTab === "installed" && <InstalledLocation root={root} target={installedTarget} packages={packages} skills={skills} mcp={mcp} refreshing={extRefreshing} onFound={setInstalledTarget} />}
-              {extTab === "market" && <MarketGroup port={port} onApplying={applyingChanged} onInstalled={afterExtChange} onViewInstalled={(kind, name) => { setInstalledTarget({ kind, name }); setExtTab("installed"); }} account={acct} onSignIn={() => go("account", "account")} />}
+              {!COMMUNITY_RETIRED && extTab === "market" && <MarketGroup port={port} onApplying={applyingChanged} onInstalled={afterExtChange} onViewInstalled={(kind, name) => { setInstalledTarget({ kind, name }); setExtTab("installed"); }} account={acct} onSignIn={() => go("account", "account")} />}
               {extTab === "installed" && (
               <>
               <ExtSplit on={soloSection === "ext"} picked={picked ?? firstPick(packages, looseMcp, looseSkills)} onPick={setPicked} detail={

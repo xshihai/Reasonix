@@ -93,7 +93,7 @@ export function ServerRow({
 
   const actions = (
     <span className="acts">
-      {live && m.enabled && m.state !== "ready" && m.state !== "pending" && (
+      {live && m.enabled && m.state !== "pending" && (
         <button className="act" data-action="mcp.retry" data-target={m.name} disabled={!!busy} onClick={() => void run("retry", () => port.reconnectMcp(m.name))}>
           {t(busy === "retry" ? "ext.connecting" : m.state === "standby" ? "ext.connect_now" : "ext.reconnect")}
         </button>

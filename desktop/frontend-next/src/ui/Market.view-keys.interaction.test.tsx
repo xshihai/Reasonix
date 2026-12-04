@@ -8,6 +8,9 @@ import { MockPort } from "../port/mock";
 import type { AgentPort, MarketPlan } from "../port/port";
 import { boot, t } from "../i18n";
 
+// The market views this exercises are hidden in the shipped build.
+vi.mock("../communitychannel", () => ({ COMMUNITY_RETIRED: false }));
+
 afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.setItem("rx-lang", "zh"); boot(); });
 
 const account = { signedIn: true, user: { handle: "demo", email: "demo@example.com", label: "demo" } };

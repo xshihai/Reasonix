@@ -99,6 +99,8 @@ export const COMMON: Messages = {
   "common.move_down": { zh: "下移", en: "Move down" },
   "common.move_name_down": { zh: "下移 {name}", en: "Move {name} down" },
   "common.move_name_up": { zh: "上移 {name}", en: "Move {name} up" },
+  "common.move_to_bottom": { zh: "到底部", en: "Move to bottom" },
+  "common.move_to_top": { zh: "到顶部", en: "Move to top" },
   "common.move_up": { zh: "上移", en: "Move up" },
   "common.n": { zh: "{n} 个", en: "{n}" },
   "common.n_2": { zh: "{n} 条", en: "{n}" },

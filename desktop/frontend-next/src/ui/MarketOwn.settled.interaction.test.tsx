@@ -9,6 +9,8 @@ import { MarketGroup } from "./Market";
 import { MockPort } from "../port/mock";
 import type { AccountState, AgentPort, MarketPlan } from "../port/port";
 
+vi.mock("../communitychannel", () => ({ COMMUNITY_RETIRED: false }));
+
 afterEach(cleanup);
 
 const signedIn: AccountState = { signedIn: true, user: { handle: "demo", email: "demo@example.com", label: "demo" } };

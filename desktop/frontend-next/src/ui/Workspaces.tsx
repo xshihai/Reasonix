@@ -489,7 +489,7 @@ function WorkspacesView({ hub, tree, treeRead, answered = null, runtimes, active
                           <small className="session-pop-path" title={ws.root}>{ws.root}</small>
                         </div>
                         <WorkspaceReveal ws={ws} hub={hub} dismiss={dismissMenu} onError={onError} />
-                        {ws.remembered && <WorkspaceOrder root={ws.root} position={tree.filter((w) => w.remembered).findIndex((w) => w.root === ws.root)} total={tree.filter((w) => w.remembered).length}
+                        {ws.remembered && <WorkspaceOrder root={ws.root} roots={tree.filter((w) => w.remembered).map((w) => w.root)}
                           hub={hub} reload={reload} dismiss={dismissMenu} onError={onError} />}
                         <ProjectMenuExtras canSelect={displayed.length > 0} selecting={selection !== null} onSelect={() => { selectFrom.current = ws.root; setSelection(new Set()); }} dismiss={dismissMenu} />
                         <div className="session-pop-group">

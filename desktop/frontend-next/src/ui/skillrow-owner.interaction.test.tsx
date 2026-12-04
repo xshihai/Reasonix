@@ -10,6 +10,9 @@ import { MockPort } from "../port/mock";
 import { MockHub } from "../port/mock_hub";
 import type { AgentPort, CapabilityScope, SessionStatus, SkillEntry } from "../port/port";
 
+// Leaving installed skills clicks the market tab, which the shipped build hides.
+vi.mock("../communitychannel", () => ({ COMMUNITY_RETIRED: false }));
+
 afterEach(cleanup);
 
 const skill: SkillEntry = { name: "explore", slashName: "explore", scope: "project", enabled: true, switchScope: "project" };

@@ -1,7 +1,7 @@
 import type { SVGProps } from "react";
 import {
   Activity, Archive, ArrowDown, ArrowRight, ArrowUp, Ban, BarChart3, BookOpen, Bookmark, Bot, Brain,
-  Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleCheck, CircleDashed, CircleHelp,
+  Check, ChevronDown, ChevronRight, ChevronUp, ChevronsDown, ChevronsUp, Circle, CircleCheck, CircleDashed, CircleHelp,
   CirclePlay, CircleX, Clock, CodeXml, Coins, Copy, Download, Eclipse, Ellipsis, Eraser,
   ExternalLink, Eye, EyeOff, FileCode, FilePenLine, FileSearch, FileText, Folder, FolderInput,
   FolderOpen, Galaxy, GitBranch, GitFork, Globe, HardDrive, History, Image, Info, Keyboard,
@@ -18,6 +18,7 @@ const ICONS = {
   folder: Folder, reveal: FolderOpen, file: FileText, image: Image, send: Send, fail: CircleX,
   search: Search, chevron: ChevronRight, down: ChevronDown, up: ChevronUp, minus: Minus,
   brain: Brain, plus: Plus, arrow: ArrowUp, arrowDown: ArrowDown, arrowRight: ArrowRight,
+  toTop: ChevronsUp, toBottom: ChevronsDown,
   close: X, expand: Maximize2, collapseAll: Minimize2, expandAll: Maximize2, check: Check,
   globe: Globe, code: CodeXml, settings: Settings, sliders: SlidersHorizontal, more: Ellipsis,
   menu: Menu, panel: PanelLeft, panelClose: PanelLeftClose, panelOpen: PanelLeftOpen,

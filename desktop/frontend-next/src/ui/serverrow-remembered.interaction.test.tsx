@@ -65,7 +65,7 @@ describe("a remembered MCP inventory", () => {
     render(draw({ ...cached, state: "ready", remembered: false, description }, new MockPort() as unknown as AgentPort));
     expect(screen.queryByText(note(false))).toBeNull();
     expect(screen.queryByText(note(true))).toBeNull();
-    expect(screen.queryByRole("button", { name: "重连" })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "重连" })).toBeTruthy();
     expect(screen.getByText("find_symbol")).toBeTruthy();
   });
 

@@ -733,6 +733,8 @@ export const EN: Record<string, string> = {
     "Could not read this entry back, so it was not opened for editing: {why}",
   "上移": "Move up",
   "下移": "Move down",
+  "到顶部": "Move to top",
+  "到底部": "Move to bottom",
   "改": "Edit",
   "刷新": "Re-freeze",
   "重新冻结引用的文件": "Re-freeze the files it quotes",
