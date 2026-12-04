@@ -773,6 +773,10 @@ export interface AgentPort extends RunningWorkPort, MemoryHoldPort, WorkspacePre
   surfaceAction(request: SurfaceActionRequest): Promise<Queued>;
   surfaceActionState(callId: string): Promise<SurfaceActionRecord>;
   extensionSurfaces(): Promise<import("./surface_replay").ExtensionSurfaceReplay>;
+  // Declared plugin pages are a catalog; opening one is a separate act.
+  extensionPages(): Promise<import("./surface_replay").ExtensionPageEntry[]>;
+  openExtensionPage(pluginId: string, surfaceId: string): Promise<void>;
+  closeExtensionPage(pluginId: string, surfaceId: string): Promise<void>;
   invokeExtensionAction(name: string): Promise<string>;
   submitExtensionForm(pluginId: string, surfaceId: string, values: Record<string, unknown>): Promise<void>;
 

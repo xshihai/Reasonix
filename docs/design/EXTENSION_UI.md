@@ -39,7 +39,7 @@ Scope is the desktop frontend. TUI and ACP degrade as described in "Degradation"
   "name": "pm-tapd",
   "version": "0.3.0",
   "runtime": {
-    "command": "${REASONIX_PLUGIN_ROOT}/bin/tapd.exe",
+    "command": "${REASONIX_PLUGIN_ROOT}/bin/tapd",
     "capabilities": ["tools", "ui", "secrets", "session.submit"],
     "tools": [
       { "name": "tapd_list", "description": "List assigned items", "inputSchema": {}, "readOnly": true }
@@ -62,7 +62,7 @@ Scope is the desktop frontend. TUI and ACP degrade as described in "Degradation"
 | `runtime.ui.surfaces[].placement` | `rail`, `composer`, `workbench`, or `anchor`. |
 | `runtime.ui.surfaces[].render` | `declarative` or `web`. |
 | `runtime.ui.surfaces[].entry` | Required for `web`; MUST resolve inside the plugin root. |
-| `runtime.ui.surfaces[].icon` | Optional icon name from the Studio set. |
+| `runtime.ui.surfaces[].icon` | Optional Studio icon name, or a plugin-relative image path (SVG/PNG/JPEG/WebP/GIF). A path renders through `reasonix-plugin://<plugin>/<path>`; omitted or unreadable falls back to the plug icon. |
 
 ## Placements
 
@@ -161,6 +161,16 @@ POST /plugins/{plugin}/rpc
    return to live after the next publish.
 4. Disabling or uninstalling MUST close every view, stop the process, and clear stored placements.
 5. Surface placements MUST persist across windows; a placement with no live surface MUST be skipped.
+6. A declared workbench `web` page is a catalog entry listed by `GET /extensions/pages`.
+7. Listing a page never mounts a view. `POST /extensions/pages/open` creates the session surface.
+8. An opened page is host-owned state: it replays across an extension generation and leaves with
+   the conversation, including one left by an `/resume` that switched conversations.
+9. `POST /extensions/pages/close` removes the open record and any live publication for that page,
+   so replay cannot bring the tab back.
+10. A page's broker calls go to the runtime the pane that shows it was built from, so the same page
+    is answerable from every pane and every conversation.
+11. A failed page load MUST be shown in the pane that opened it; a view that never became visible
+    is a defect, not an empty state.
 
 ## Secrets
 
@@ -230,6 +240,7 @@ A web surface SHOULD also declare a `commands` entry so a terminal user has a us
 | Placements: rail, composer, workbench tab, anchor | Implemented in `src/ui/slots.ts`, `state/extension.ts`, `workbench_tabs.ts` |
 | Web renderer: `reasonix-plugin://`, partition, navigation guard, CSP | Implemented in `desktop/electron/src/pluginpages.js` |
 | Page transport: a view carrying `entry` publishes into a workbench tab | Implemented in `protocol.UIViewPayload`, `uihub`, `WorkbenchPanel` |
+| Manual pages: declared entries listed as a catalog, opened per conversation, routed per pane runtime | Implemented in `uihub` (`Pages`, `DeclarePages`, `OpenPage`, `ClosePage`), `control`, `serve/extensions.go`, `desktop/electron/src/pluginpages.js` |
 | Secrets over `host/secret/*` (a rotation channel) | Deliberately absent: the store is read once at launch and folded into the child's environment, so there is no protocol method whose only job is moving a secret |
 | Worked example: `examples/tapd-board-kit` | Installable package + runtime that publishes its page and answers its broker call; `pluginpkg` and `serve` tests hold both halves |
 
@@ -239,13 +250,27 @@ file inside the plugin: the primitive `body` is omitted, because a page draws it
 The host serves that file from the plugin's own origin, in the same partition the page gets on
 every launch, and the tab's title comes from the view's `title`.
 
+A launcher icon is a Studio icon name or a plugin-relative image path, served from
+`reasonix-plugin://<plugin>/<path>`; an unreadable image falls back to the plug icon.
+
 A manifest may declare `runtime.rpc` before the plugin answers a call, because the method list is
 what an install preview shows; a call to an undeclared method refuses with `unknown_method`
 rather than leaving the host.
 
 `examples/tapd-board-kit` is the reference shape of a page plugin: `reasonix-plugin.json` declares
-one `workbench`/`web` surface and one RPC method, `web/` holds the page, and `sidecar/` publishes
-the view on `session.start` through `HostUI.PublishPage`.
+one `workbench`/`web` surface and one RPC method, `web/` holds the page, and `sidecar/` answers the
+broker call.
+
+Its publish on `session.start` through `HostUI.PublishPage` is optional. The declared surface makes
+the page available from install; a publish only replaces the opened entry with a live record for the
+session it names.
+
+`plugs/tapd` is the installed, not-sample form of the same shape:
+
+- a declared page the user opens from the workbench launcher;
+- broker RPC for the page;
+- model-callable tools declared under `runtime.tools`;
+- `session.submit`, to hand a story to the conversation the workbench is showing.
 
 The page's data path is the broker end to end:
 

@@ -3,8 +3,11 @@ package serve
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
+
+	"reasonix/internal/ext/extension/uihub"
 )
 
 // Publications travel out on the event stream as extension_surface, so these
@@ -12,7 +15,10 @@ import (
 // offers, an invocation, and a published form's values.
 func (s *Server) registerExtensionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /extensions/actions", s.extensionActions)
+	mux.HandleFunc("GET /extensions/pages", s.extensionPages)
 	mux.HandleFunc("GET /extensions/surfaces", s.extensionSurfaces)
+	mux.HandleFunc("POST /extensions/pages/open", s.openExtensionPage)
+	mux.HandleFunc("POST /extensions/pages/close", s.closeExtensionPage)
 	mux.HandleFunc("POST /extensions/action", s.invokeExtensionAction)
 	mux.HandleFunc("POST /extensions/submit", s.submitExtensionForm)
 }
@@ -38,6 +44,80 @@ func (s *Server) extensionActions(w http.ResponseWriter, _ *http.Request) {
 		})
 	}
 	writeJSON(w, out)
+}
+
+type extensionPageEntry struct {
+	PluginID  string `json:"pluginId"`
+	SurfaceID string `json:"surfaceId"`
+	Title     string `json:"title,omitempty"`
+	Entry     string `json:"entry"`
+	Icon      string `json:"icon,omitempty"`
+}
+
+// The catalog is installed state, not session state: a frontend can list the
+// pages a user may open without any of them being open in this conversation.
+func (s *Server) extensionPages(w http.ResponseWriter, _ *http.Request) {
+	pages := s.ctl().ExtensionPages()
+	out := make([]extensionPageEntry, 0, len(pages))
+	for _, page := range pages {
+		out = append(out, extensionPageEntry{
+			PluginID: page.PluginID, SurfaceID: page.SurfaceID,
+			Title: page.Title, Entry: page.Entry, Icon: page.Icon,
+		})
+	}
+	writeJSON(w, out)
+}
+
+func extensionPageRequest(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+	var req struct {
+		PluginID  string `json:"pluginId"`
+		SurfaceID string `json:"surfaceId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		badBody(w)
+		return "", "", false
+	}
+	pluginID, surfaceID := strings.TrimSpace(req.PluginID), strings.TrimSpace(req.SurfaceID)
+	if pluginID == "" || surfaceID == "" {
+		missingField(w, "pluginId and surfaceId")
+		return "", "", false
+	}
+	return pluginID, surfaceID, true
+}
+
+func extensionPageFailure(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, uihub.ErrPageUnknown):
+		refuse(w, http.StatusNotFound, "extension.page_unknown", err.Error(), nil)
+	case errors.Is(err, uihub.ErrPageUnavailable):
+		refuse(w, http.StatusConflict, "extension.page_unavailable", err.Error(), nil)
+	default:
+		saveFailed(w, http.StatusUnprocessableEntity, "extension.page_failed", err)
+	}
+}
+
+func (s *Server) openExtensionPage(w http.ResponseWriter, r *http.Request) {
+	pluginID, surfaceID, ok := extensionPageRequest(w, r)
+	if !ok {
+		return
+	}
+	if err := s.ctl().OpenExtensionPage(pluginID, surfaceID); err != nil {
+		extensionPageFailure(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) closeExtensionPage(w http.ResponseWriter, r *http.Request) {
+	pluginID, surfaceID, ok := extensionPageRequest(w, r)
+	if !ok {
+		return
+	}
+	if err := s.ctl().CloseExtensionPage(pluginID, surfaceID); err != nil {
+		extensionPageFailure(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) invokeExtensionAction(w http.ResponseWriter, r *http.Request) {

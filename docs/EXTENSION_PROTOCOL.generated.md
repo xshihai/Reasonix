@@ -5,7 +5,7 @@
 - Protocol ID: `reasonix.extension.v2`
 - Protocol major: `2`
 - Schema: `internal/ext/extension/protocol/schema.generated.json`
-- Schema hash: `sha256:8f5cdbc4400eaa8a0751148bb29313db2bec8fc4114dc016dda3e07aaed3a242`
+- Schema hash: `sha256:4ff297ee28200e4bc247ebac1c49de36700158a740eaf2b4eb48deeca365be90`
 
 Within major v2 only optional fields, new enum values, and new methods may
 be added; existing required fields, directions, limits, error reasons, and

@@ -64,10 +64,16 @@ func (c *Controller) prepareInboxRun(env sessioninbox.PromptEnvelope, origin ses
 	}
 	requests := controlInvocationsFromInbox(env)
 	if len(requests) == 0 {
+		proxy := ""
+		if origin.IsHost() && strings.HasPrefix(env.Source, "extension:") {
+			proxy = env.Source
+		}
+		plan := env.WorkflowMode == sessioninbox.WorkflowPlan
 		return func(ctx context.Context) error {
+			defer c.enterPlanTurn(plan)()
 			return c.runTurnLoop(c.withTurnTags(ctx, turnTags{format: strings.TrimSpace(env.Format), via: env.Via}), orchestratedTurn{
 				input: submit, raw: raw, display: display, images: c.frozenTurnImages(frozenImages),
-				synthetic: origin.IsHost(), opensTurn: origin.IsHost(),
+				synthetic: origin.IsHost(), opensTurn: origin.IsHost(), proxySource: proxy,
 			})
 		}, "", nil
 	}

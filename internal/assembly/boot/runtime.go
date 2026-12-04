@@ -112,8 +112,7 @@ func BuildRuntime(ctx context.Context, opts Options) (*BuildResult, error) {
 
 // Build loads config, resolves the model(s), and returns a Controller wrapping a
 // single Agent, or a two-model Coordinator when agent.planner_model is set. The
-// returned controller owns plugin subprocesses; call Close (via Controller.Close)
-// to release them.
+// returned controller owns plugin subprocesses; call Close to release them.
 //
 // Build is the compatibility wrapper over BuildRuntime: frontends keep their
 // existing signature. The runtime set is NOT closed here — it is chained into
@@ -447,7 +446,8 @@ func sidecarClientResolver(mgr *sidecar.Manager) func(pluginID string) dispatch.
 // bindExtensionUI finishes the stage-8a hub binding once sidecars are live:
 // the client resolver routes later /<plugin>:<action> invocations and form
 // submissions, and each client's handshake-declared UI actions enter the
-// registry. An invalid declaration degrades to a warning (the plugin's other
+// registry, and each client's handshake-declared UI actions and manifest-declared
+// pages enter the registry. An invalid declaration degrades to a warning (the plugin's other
 // contributions are unaffected) rather than failing the build.
 func bindExtensionUI(hub *uihub.Hub, mgr *sidecar.Manager, warn func(string)) {
 	if hub == nil || mgr == nil {
@@ -459,15 +459,26 @@ func bindExtensionUI(hub *uihub.Hub, mgr *sidecar.Manager, warn func(string)) {
 		}
 		return nil
 	})
-	for _, client := range mgr.Clients() {
-		actions := client.Handshake().UIActions
-		if len(actions) == 0 {
-			continue
+	clients := mgr.Clients()
+	keep := make([]string, 0, len(clients))
+	for _, client := range clients {
+		keep = append(keep, client.PluginID())
+		if actions := client.Handshake().UIActions; len(actions) > 0 {
+			if err := hub.RegisterActions(client.PluginID(), actions); err != nil {
+				warn(fmt.Sprintf("%s: extension UI actions not registered: %v", client.PluginID(), err))
+			}
 		}
-		if err := hub.RegisterActions(client.PluginID(), actions); err != nil {
-			warn(fmt.Sprintf("%s: extension UI actions not registered: %v", client.PluginID(), err))
+		if pages := client.Pages(); len(pages) > 0 {
+			decls := make([]uihub.PageDecl, 0, len(pages))
+			for _, page := range pages {
+				decls = append(decls, uihub.PageDecl{ID: page.ID, Title: page.Title, Entry: page.Entry, Icon: strings.TrimSpace(page.Icon)})
+			}
+			if err := hub.DeclarePages(client.PluginID(), decls); err != nil {
+				warn(fmt.Sprintf("%s: extension pages not declared: %v", client.PluginID(), err))
+			}
 		}
 	}
+	hub.RetainPages(keep)
 }
 
 // legacyContributions maps the assembled runtime resources to kernel

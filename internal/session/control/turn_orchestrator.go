@@ -36,7 +36,12 @@ type orchestratedTurn struct {
 	synthetic      bool
 	// opensTurn marks a synthetic turn that is a whole turn of its own, such as
 	// a queued host item: nothing before it announced a start.
-	opensTurn        bool
+	opensTurn bool
+	// proxySource names the party a whole-turn synthetic prompt came from
+	// ("extension:tapd"). Such a turn is shown as a row of its own, so it has to
+	// announce the message it opens like a real turn does; an empty proxySource is
+	// a host continuation that speaks for no one and keeps a bare start.
+	proxySource      string
 	goalContinuation *goalContinuationSnapshot
 }
 
@@ -343,6 +348,16 @@ func (c *Controller) announceAuthoredTurn(ctx context.Context, raw string, msgIn
 func (c *Controller) openTurnBoundary(ctx context.Context, turn orchestratedTurn, msgIndex int) (context.Context, sessionstore.InFlightTurnMeta) {
 	ctx, marker := c.beginTurn(ctx, msgIndex, !turn.synthetic && !IsSyntheticUserMessage(turn.raw))
 	if turn.synthetic {
+		if turn.opensTurn && turn.proxySource != "" {
+			// A prompt an extension queued for the conversation is shown as a row of
+			// its own, so it announces the message it opens and keeps that boundary:
+			// the row is persisted as a normal user message (host_authored stays
+			// false), so the live stream and a reload draw the same line, and the
+			// "[from extension:x]" prefix already carried in its display names who
+			// sent it. A host continuation (a job, an approved plan) speaks for no
+			// one: it opens no named row and keeps the bare start it always sent.
+			return c.announceAuthoredTurn(ctx, turn.display, msgIndex), marker
+		}
 		if turn.opensTurn {
 			c.sink.Emit(event.Event{Kind: event.TurnStarted, ModelRef: c.modelRef})
 		}

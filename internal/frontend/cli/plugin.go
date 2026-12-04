@@ -626,6 +626,9 @@ func pluginDoctorCommand(args []string) int {
 }
 
 // Bare-name lookup failures remain warnings because PATH varies by environment.
+// A path-form command is resolved the way the launcher resolves it, platform
+// executable suffix included, so bin/tapd passes where the build wrote
+// bin/tapd.exe.
 func checkRuntimeCommand(rt *pluginpkg.RuntimeSpec, root string) error {
 	expanded := pluginpkg.ExpandRuntimeCommand(rt.Command, root)
 	pathForm := filepath.IsAbs(expanded) || strings.ContainsRune(expanded, '/') || strings.ContainsRune(expanded, filepath.Separator)
@@ -638,6 +641,9 @@ func checkRuntimeCommand(rt *pluginpkg.RuntimeSpec, root string) error {
 	if !filepath.IsAbs(expanded) {
 		expanded = filepath.Join(root, filepath.FromSlash(expanded))
 	}
+	// A manifest may name the sidecar without the platform executable suffix
+	// (bin/tapd for bin/tapd.exe); check the file the launcher would start.
+	expanded = pluginpkg.ResolveRuntimeExecutable(expanded)
 	info, err := os.Stat(expanded)
 	if err != nil || info.IsDir() {
 		return fmt.Errorf("runtime command not found: %s", expanded)

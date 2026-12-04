@@ -757,6 +757,9 @@ export class MockPort extends MockWorkspace implements AgentPort {
   async surfaceActionState(callId: string):Promise<SurfaceActionRecord> {return this.surfaceActions.get(callId) ?? {active:true,action:{surfaceId:"mock",sessionId:"mock",callId,actionId:"",requestId:"",values:{}}};}
   async surfaceAction(request: SurfaceActionRequest) {const rec=await (request.delivery==="steer"?this.steer(JSON.stringify(request.action)):this.queueFollowup(JSON.stringify(request.action)));this.surfaceActions.set(request.action.callId,{active:true,action:request.action,itemId:rec.itemId,status:"accepted",canWithdraw:true});return rec;}
   async extensionSurfaces(): Promise<import("./surface_replay").ExtensionSurfaceReplay> { return { surfaces: [] }; }
+  async extensionPages(): Promise<import("./surface_replay").ExtensionPageEntry[]> { return []; }
+  async openExtensionPage() {}
+  async closeExtensionPage() {}
   async invokeExtensionAction(name: string) {
     return `${name} 在 mock 里没有真实扩展可执行`;
   }

@@ -29,6 +29,12 @@ type extensionCtl struct {
 	submitSurface string
 	submitValues  map[string]any
 	submitErr     error
+
+	pages    []control.ExtensionPageView
+	opened   [][2]string
+	closed   [][2]string
+	openErr  error
+	closeErr error
 }
 
 // New reads the session dir to seed its title cache; an empty one is a server
@@ -45,6 +51,18 @@ func (c *extensionCtl) InvokeExtensionAction(_ context.Context, name string, arg
 func (c *extensionCtl) SubmitExtensionForm(_ context.Context, pluginID, surfaceID string, values map[string]any) error {
 	c.submitPlugin, c.submitSurface, c.submitValues = pluginID, surfaceID, values
 	return c.submitErr
+}
+
+func (c *extensionCtl) ExtensionPages() []control.ExtensionPageView { return c.pages }
+
+func (c *extensionCtl) OpenExtensionPage(pluginID, surfaceID string) error {
+	c.opened = append(c.opened, [2]string{pluginID, surfaceID})
+	return c.openErr
+}
+
+func (c *extensionCtl) CloseExtensionPage(pluginID, surfaceID string) error {
+	c.closed = append(c.closed, [2]string{pluginID, surfaceID})
+	return c.closeErr
 }
 
 func extensionServer(t *testing.T, ctl *extensionCtl) *httptest.Server {

@@ -16,6 +16,10 @@ describe.each([{ label: "an empty object", body: {} }, { label: "null lists", bo
       answers(body);
       expect((await new SsePort("", "r1").extensionSurfaces()).surfaces).toEqual([]);
     });
+    it("gives the plugin page catalog an empty list", async () => {
+      answers(body);
+      expect(await new SsePort("", "r1").extensionPages()).toEqual([]);
+    });
     it("gives the MCP catalog an empty server list", async () => {
       answers(body);
       expect((await new SsePort("", "r1").mcp()).servers).toEqual([]);

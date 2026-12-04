@@ -148,9 +148,9 @@ type process struct {
 }
 
 // resolveRuntimeCommand expands ${REASONIX_PLUGIN_ROOT} and enforces the exec
-// contract: the resolved command must be an absolute path to the extension
-// executable itself, never a relative name (no PATH lookup — the package must
-// know exactly what it runs) and never a shell.
+// contract: an absolute path to the extension executable itself — no PATH
+// lookup, no shell. A manifest may omit the platform executable suffix, so
+// bin/tapd finds bin/tapd.exe on Windows (pluginpkg.ResolveRuntimeExecutable).
 func resolveRuntimeCommand(rt *pluginpkg.RuntimeSpec, root string) (string, error) {
 	command := strings.TrimSpace(pluginpkg.ExpandRuntimeCommand(rt.Command, root))
 	if command == "" {
@@ -159,6 +159,7 @@ func resolveRuntimeCommand(rt *pluginpkg.RuntimeSpec, root string) (string, erro
 	if !filepath.IsAbs(command) {
 		return "", fmt.Errorf("runtime command %q is not an absolute path after expansion (use %s to address the installed package)", rt.Command, pluginpkg.PluginRootEnvVar)
 	}
+	command = pluginpkg.ResolveRuntimeExecutable(command)
 	base := strings.ToLower(filepath.Base(command))
 	if shellExecutables[base] {
 		return "", fmt.Errorf("runtime command %q is a shell; the runtime contract is exec form (the command is the extension executable, args are its argv)", rt.Command)

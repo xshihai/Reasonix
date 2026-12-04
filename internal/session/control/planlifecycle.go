@@ -68,3 +68,23 @@ func (c *Controller) applyPlanMode(v bool) {
 
 // PlanPhase reports where the run sits in the plan lifecycle.
 func (c *Controller) PlanPhase() planmode.Phase { return c.plan().State().Phase }
+
+// enterPlanTurn moves the shared lifecycle into planning for one flagged turn
+// and returns a cleanup leaving it when this turn opened the workflow. A session
+// already inside the workflow is a no-op, so a plugin asking to plan never moves
+// the user's own setting. It runs before compose reads the phase, which decides
+// whether the turn is owed the plan marker.
+func (c *Controller) enterPlanTurn(plan bool) func() {
+	if !plan || c.PlanPhase() != planmode.Inactive {
+		return func() {}
+	}
+	if _, ok := c.plan().Apply(planmode.Enter); !ok {
+		return func() {}
+	}
+	c.sharePlanRuntime()
+	return func() {
+		if _, ok := c.plan().Apply(planmode.Exit); ok {
+			c.sharePlanRuntime()
+		}
+	}
+}

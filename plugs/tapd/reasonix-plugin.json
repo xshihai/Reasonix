@@ -1,0 +1,53 @@
+{
+  "apiVersion": "reasonix.io/plugin/v2",
+  "name": "tapd",
+  "version": "0.1.0",
+  "description": "TAPD 需求查询：安装后可随时手动打开的工作台页面，点一条需求即可发给当前会话；同时向模型提供 TAPD 查询工具。",
+  "runtime": {
+    "command": "${REASONIX_PLUGIN_ROOT}/bin/tapd",
+    "capabilities": ["ui", "secrets", "tools", "session.submit"],
+    "rpc": ["tapd.stories", "tapd.story", "tapd.send", "tapd.config"],
+    "tools": [
+      {
+        "name": "tapd_query_stories",
+        "description": "查询 TAPD 项目下的需求（Story）列表。可按状态、处理人、迭代或关键字过滤，返回 id、标题、状态、处理人、优先级和摘要；需要详情时再用 tapd_get_story。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "keyword": { "type": "string", "description": "标题或描述关键字，模糊匹配" },
+            "status": { "type": "string", "description": "TAPD 状态码，如 planning、developing、tested、released" },
+            "owner": { "type": "string", "description": "处理人，支持模糊匹配" },
+            "iterationId": { "type": "string", "description": "迭代 ID" },
+            "limit": { "type": "integer", "description": "返回条数，默认 30，最大 200" },
+            "page": { "type": "integer", "description": "页码，默认 1" }
+          },
+          "additionalProperties": false
+        },
+        "readOnly": true
+      },
+      {
+        "name": "tapd_get_story",
+        "description": "按 ID 读取一条 TAPD 需求的完整内容，含去除 HTML 的详细描述。",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "id": { "type": "string", "description": "需求 ID" } },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "readOnly": true
+      }
+    ],
+    "ui": {
+      "surfaces": [
+        {
+          "id": "board",
+          "title": "TAPD",
+          "placement": "workbench",
+          "render": "web",
+          "entry": "web/index.html",
+          "icon": "aceditor-icon.png"
+        }
+      ]
+    }
+  }
+}

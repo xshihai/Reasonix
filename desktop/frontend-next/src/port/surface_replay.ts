@@ -8,3 +8,14 @@ export interface ExtensionSurfaceReplay {
   surfaces: ExtensionSurface[];
   incomplete?: "dropped";
 }
+
+// GET /extensions/pages: what a plugin declared and the user may open. A page
+// listed here is not open in this conversation until it is opened explicitly.
+export interface ExtensionPageEntry {
+  pluginId: string;
+  surfaceId: string;
+  title: string;
+  entry: string;
+  /** A Studio icon name, or a plugin-relative image path. */
+  icon?: string;
+}

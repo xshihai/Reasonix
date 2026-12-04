@@ -471,6 +471,19 @@ func (c *Client) Store() *Store { return c.store }
 // Crashed reports whether the connection ended unexpectedly.
 func (c *Client) Crashed() bool { return c.crashed.Load() }
 
+// Pages returns the workbench pages the manifest declared for this runtime.
+// They are tab-identities from install, so the host reads them before the
+// sidecar has published anything.
+func (c *Client) Pages() []pluginpkg.UISurface {
+	var pages []pluginpkg.UISurface
+	for _, s := range c.rt.Surfaces() {
+		if s.Render == pluginpkg.RenderWeb && s.Placement == pluginpkg.PlacementWorkbench {
+			pages = append(pages, s)
+		}
+	}
+	return pages
+}
+
 // Disconnected returns a channel closed when the connection's serve loop ends
 // for any reason — crash, orderly shutdown, or transport failure. Provider
 // stream watchers select on it to finish in-flight streams instead of hanging

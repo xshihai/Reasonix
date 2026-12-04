@@ -17,9 +17,23 @@ func (c *Controller) bindExecutorProjection(path string, loadSidecar bool) {
 	if c == nil || c.executor == nil {
 		return
 	}
+	left := c.executor.SessionPath()
 	c.executor.BindSessionPath(path, loadSidecar)
+	// First persisting an unsaved conversation keeps its surfaces; binding
+	// another stored conversation, or starting a new one, leaves them behind.
+	if left != path && (loadSidecar || left != "") {
+		c.leaveConversationSurfaces()
+	}
 	if loadSidecar {
 		c.announceUnusedFold()
+	}
+}
+
+// leaveConversationSurfaces forgets every surface the extensions published
+// into the conversation the controller just left.
+func (c *Controller) leaveConversationSurfaces() {
+	if h := c.extensionUIHub(); h != nil {
+		h.ForgetSurfaces()
 	}
 }
 

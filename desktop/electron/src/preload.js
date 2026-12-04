@@ -62,11 +62,13 @@ contextBridge.exposeInMainWorld("reasonixHost", {
   // page, and the few controls a person has over a page they are watching.
   showBrowserView: (targetId, rect) => ipcRenderer.invoke("browser:show", String(targetId), rectOf(rect)),
   // A plugin page is opened once and then placed: the handle it answers with is
-  // what show, hide and close address.
-  openPluginPage: (plugin, entry) => ipcRenderer.invoke("plugin-page:open", String(plugin), String(entry)),
+  // what show, hide and close address. The pane names its own runtime base so
+  // the page's calls reach that pane's conversation.
+  openPluginPage: (plugin, entry, runtime) => ipcRenderer.invoke("plugin-page:open", String(plugin), String(entry), String(runtime || "")),
   showPluginPage: (id, rect) => ipcRenderer.invoke("plugin-page:show", String(id), rectOf(rect)),
   hidePluginPage: (id) => ipcRenderer.invoke("plugin-page:hide", String(id)),
   closePluginPage: (id) => ipcRenderer.invoke("plugin-page:close", String(id)),
+  onPluginPageLoadState: (listener) => subscribe("plugin-page:load-state", listener),
   hideBrowserView: () => ipcRenderer.invoke("browser:hide"),
   freezeBrowserView: () => ipcRenderer.invoke("browser:freeze"),
   controlBrowserView: (targetId, action) => ipcRenderer.invoke("browser:control", String(targetId), String(action)),
@@ -85,6 +87,13 @@ contextBridge.exposeInMainWorld("reasonixHost", {
   trustBrowserCertificate: (targetId) => ipcRenderer.invoke("browser:trust-certificate", String(targetId)),
   answerBrowserLogin: (id, username, password) =>
     ipcRenderer.invoke("browser:login-answer", String(id), String(username || ""), String(password || "")),
+  // Silence the page or let it sound again, and open or close its developer
+  // tools; a missing preference toggles them. What the page is at the moment —
+  // muted, sounding, its tools open — is told as it changes, and may be asked.
+  muteBrowserView: (targetId, muted) => ipcRenderer.invoke("browser:mute", String(targetId), muted === true),
+  openBrowserDevTools: (targetId, open) => ipcRenderer.invoke("browser:devtools", String(targetId), typeof open === "boolean" ? open : null),
+  browserPageState: (targetId) => ipcRenderer.invoke("browser:page-state", String(targetId)),
+  onBrowserPageState: (listener) => subscribe("browser:page-state", listener),
 });
 
 // localStorage is keyed by origin and the kernel's port is new each launch, so

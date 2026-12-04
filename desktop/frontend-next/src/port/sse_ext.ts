@@ -23,6 +23,16 @@ export class SseExtensions extends SseLook {
     const replay = await this.get<import("./surface_replay").ExtensionSurfaceReplay>("/extensions/surfaces");
     return { ...replay, surfaces: replay.surfaces ?? [] };
   }
+  async extensionPages() {
+    const pages = await this.get<import("./surface_replay").ExtensionPageEntry[] | null>("/extensions/pages");
+    return Array.isArray(pages) ? pages : [];
+  }
+  openExtensionPage(pluginId: string, surfaceId: string) {
+    return this.post("/extensions/pages/open", { pluginId, surfaceId });
+  }
+  closeExtensionPage(pluginId: string, surfaceId: string) {
+    return this.post("/extensions/pages/close", { pluginId, surfaceId });
+  }
   async invokeExtensionAction(name: string) {
     const out = await this.post0<{ message?: string }>("/extensions/action", { name });
     return out.message ?? "";

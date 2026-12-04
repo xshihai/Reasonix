@@ -24,11 +24,11 @@ import (
 const PluginRootEnvVar = "${REASONIX_PLUGIN_ROOT}"
 
 // RuntimeSpec declares a plugin-owned runtime process (Manifest v2). The
-// command is exec form only: Reasonix never runs it through a shell, so
-// pipes, && and ; carry no special meaning. Command may start with
-// ${REASONIX_PLUGIN_ROOT} to address a binary inside the installed package;
-// the expansion happens at launch time (see ExpandRuntimeCommand for the
-// diagnostics-time equivalent).
+// command is exec form only: no shell, so pipes and && carry no meaning. It
+// may start with ${REASONIX_PLUGIN_ROOT} to address a file inside the installed
+// package (expanded at launch; ExpandRuntimeCommand is the diagnostics-time
+// equivalent) and may omit the platform executable suffix — bin/tapd finds
+// bin/tapd.exe on Windows (see ResolveRuntimeExecutable).
 type RuntimeSpec struct {
 	Command  string            `json:"command"`
 	Args     []string          `json:"args,omitempty"`

@@ -40,10 +40,21 @@ type SessionReadResult struct {
 	Omitted  int              `json:"omitted,omitempty" validate:"min=0"`
 }
 
+// PromptSubmitMode names the workflow one submitted prompt runs under. Empty is
+// the session's own setting; SubmitPlanMode drives the plan workflow for that
+// turn only, whatever the user has set.
+type PromptSubmitMode string
+
+const (
+	// SubmitPlanMode runs the queued prompt as a full planning turn.
+	SubmitPlanMode PromptSubmitMode = "plan"
+)
+
 // PromptSubmitParams queues one prompt from the extension. The host labels it
 // as the extension's own words and never as the user's.
 type PromptSubmitParams struct {
-	Text string `json:"text" validate:"nonempty"`
+	Text string           `json:"text" validate:"nonempty"`
+	Mode PromptSubmitMode `json:"mode,omitempty"`
 }
 
 // PromptSubmitRefusedPerTurn is Refused when the user's per-turn ceiling on

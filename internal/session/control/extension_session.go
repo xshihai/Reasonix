@@ -62,6 +62,13 @@ func (p *extensionPrompts) userSpoke(synthetic bool) {
 // origin and the extension as its source, so no gate that asks "did the user
 // write this" can take it for yes.
 func (c *Controller) QueueExtensionPrompt(plugin, text string) error {
+	return c.QueueExtensionPromptWithMode(plugin, text, "")
+}
+
+// QueueExtensionPromptWithMode queues one under a workflow mode. SubmitPlanMode
+// runs the plan workflow for that turn whatever the session has set; the empty
+// mode is QueueExtensionPrompt.
+func (c *Controller) QueueExtensionPromptWithMode(plugin, text string, mode protocol.PromptSubmitMode) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("an extension prompt must have text")
 	}
@@ -72,6 +79,10 @@ func (c *Controller) QueueExtensionPrompt(plugin, text string) error {
 	if !c.extPrompts.take(limits.SubmitPerTurn) {
 		return ErrExtensionSubmitRate
 	}
+	// The queue lives beside a saved session, and a window has no path until its
+	// first turn mints one. Every other input entry mints it here; skipping that
+	// refused an extension's first prompt to a fresh pane as having no session.
+	c.EnsureSessionPath()
 	source := tool.Provenance{Kind: tool.ProvenanceExtension, Source: plugin}
 	if c.loadExtensions().IsMod(plugin) {
 		source.Kind = tool.ProvenanceMod
@@ -80,9 +91,10 @@ func (c *Controller) QueueExtensionPrompt(plugin, text string) error {
 	display := fmt.Sprintf("[from %s] %s", label, text)
 	_, err := c.EnqueueInbox(InboxRequest{
 		Intent: sessioninbox.IntentFollowup, Origin: sessioninbox.OriginHost,
-		Source:  "extension:" + plugin,
-		Display: display,
-		Submit:  tool.ProvenanceHeader(source) + text,
+		Source:       "extension:" + plugin,
+		Display:      display,
+		Submit:       tool.ProvenanceHeader(source) + text,
+		WorkflowMode: workflowModeFor(mode),
 	})
 	if err != nil {
 		return err
@@ -91,6 +103,15 @@ func (c *Controller) QueueExtensionPrompt(plugin, text string) error {
 		c.maybeDispatchInbox()
 	}
 	return nil
+}
+
+// workflowModeFor names what the durable queue carries for a submit mode. Only
+// the plan mode means anything here; anything else runs under the session.
+func workflowModeFor(mode protocol.PromptSubmitMode) string {
+	if mode == protocol.SubmitPlanMode {
+		return sessioninbox.WorkflowPlan
+	}
+	return ""
 }
 
 // ReadExtensionSession answers an extension's read-only look at the session.

@@ -8,6 +8,7 @@ import { HttpError } from "../port/port";
 import * as hostModule from "../port/host";
 import { SsePort } from "../port/sse";
 import { WorkbenchPanel } from "./WorkbenchPanel";
+import { pluginIconSource } from "./WorkbenchLauncher";
 import { unseenPageOpenings } from "./browser_open";
 import { setGitEnabled } from "../state/gitenabled";
 
@@ -870,5 +871,77 @@ describe("naming a built-in browser tab", () => {
     await user.clear(screen.getByRole("textbox", { name: "重命名页签" }));
     await user.keyboard("{Enter}");
     expect(screen.getByRole("tab", { name: page.url })).toBeTruthy();
+  });
+});
+
+describe("plugin pages are opened by hand", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const catalog = [{ pluginId: "tapd", surfaceId: "board", title: "TAPD", entry: "web/index.html" }];
+  const base = () => ({
+    port: new MockPort(), manual: false, shown: true, scheme: "light" as const, changes: [],
+    onCloseManual: vi.fn(), onSurfaces: vi.fn(), onExternal: vi.fn(), pluginPageCatalog: catalog,
+  });
+
+  it("lists a declared page without opening it until it is picked", async () => {
+    const user = userEvent.setup();
+    const open = vi.fn().mockResolvedValue(undefined);
+    const props = { ...base(), onOpenPluginPage: open, onClosePluginPage: vi.fn() };
+    const view = render(<WorkbenchPanel {...props} tabs={[]} />);
+    expect(screen.queryByRole("tab", { name: "TAPD" })).toBeNull();
+
+    const choice = screen.getByRole("button", { name: /TAPD/ });
+    expect(choice.parentElement?.classList.contains("workbench-launcher")).toBe(true);
+    await user.click(choice);
+    expect(open).toHaveBeenCalledExactlyOnceWith(catalog[0]);
+
+    view.rerender(<WorkbenchPanel {...props} tabs={[]} pluginPages={catalog} />);
+    const tab = screen.getByRole("tab", { name: "TAPD" });
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("draws a plugin-supplied image from the plugin's own origin, and falls back for an unknown name", async () => {
+    const image = { ...catalog[0], icon: "web/icon.svg" };
+    const view = render(<WorkbenchPanel {...base()} tabs={[]} pluginPageCatalog={[image]}
+      onOpenPluginPage={vi.fn()} onClosePluginPage={vi.fn()} />);
+    const button = await screen.findByRole("button", { name: /TAPD/ });
+    expect(button.querySelector("img")?.getAttribute("src")).toBe("reasonix-plugin://tapd/web/icon.svg");
+
+    view.rerender(<WorkbenchPanel {...base()} tabs={[]} pluginPageCatalog={[{ ...image, icon: "not-an-icon" }]}
+      onOpenPluginPage={vi.fn()} onClosePluginPage={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /TAPD/ }).querySelector("svg.studio-icon")).toBeTruthy();
+  });
+
+  it("draws the declared icon on the open page's tab, not the browser glyph", () => {
+    const withIcon = [{ ...catalog[0], icon: "web/icon.svg" }];
+    const { container } = render(<WorkbenchPanel {...base()} tabs={[]} pluginPageCatalog={withIcon} pluginPages={withIcon}
+      onOpenPluginPage={vi.fn()} onClosePluginPage={vi.fn()} />);
+    const tab = screen.getByRole("tab", { name: "TAPD" });
+    expect(tab.querySelector("img")?.getAttribute("src")).toBe("reasonix-plugin://tapd/web/icon.svg");
+    expect(container.querySelector(".workbench-tab .lucide-globe")).toBeNull();
+  });
+
+  it("keeps icon URLs inside the plugin that declared them", () => {
+    expect(pluginIconSource({ ...catalog[0], icon: "../secret.svg" })).toBe("");
+    expect(pluginIconSource({ ...catalog[0], icon: "https://example.com/icon.svg" })).toBe("");
+    expect(pluginIconSource({ ...catalog[0], icon: "web/icon.png" })).toBe("reasonix-plugin://tapd/web/icon.png");
+  });
+
+  it("closes an open page and can open it again", async () => {
+    const user = userEvent.setup();
+    const close = vi.fn().mockResolvedValue(undefined);
+    const open = vi.fn().mockResolvedValue(undefined);
+    const props = { ...base(), onOpenPluginPage: open, onClosePluginPage: close };
+    const view = render(<WorkbenchPanel {...props} tabs={[]} pluginPages={catalog} />);
+    await user.click(view.container.querySelector(".workbench-tab-close") as HTMLButtonElement);
+    expect(close).toHaveBeenCalledExactlyOnceWith({ pluginId: "tapd", surfaceId: "board" });
+
+    view.rerender(<WorkbenchPanel {...props} tabs={[]} />);
+    const choice = screen.getByRole("button", { name: /TAPD/ });
+    expect(choice.parentElement?.classList.contains("workbench-launcher")).toBe(true);
+    await user.click(choice);
+    expect(open).toHaveBeenCalledExactlyOnceWith(catalog[0]);
+
+    view.rerender(<WorkbenchPanel {...props} tabs={[]} pluginPages={catalog} />);
+    expect(screen.getByRole("tab", { name: "TAPD" }).getAttribute("aria-selected")).toBe("true");
   });
 });

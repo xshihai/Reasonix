@@ -83,6 +83,10 @@ export function WorkbenchPanel({
   onDismiss,
   onSurfaces,
   pluginPages,
+  pluginPageCatalog = [],
+  onOpenPluginPage,
+  onClosePluginPage,
+  pluginRuntime = "",
   onActiveFile,
   onExternal,
   onAddToChat,
@@ -127,6 +131,12 @@ export function WorkbenchPanel({
   onSurfaces: (n: number) => void;
   /** Workbench surfaces a plugin declared: a whole page, opened as a tab. */
   pluginPages?: { pluginId: string; surfaceId: string; title: string; entry: string }[];
+  /** Declared pages the user may open. Listing one does not open it. */
+  pluginPageCatalog?: import("../port/surface_replay").ExtensionPageEntry[];
+  onOpenPluginPage?: (page: import("../port/surface_replay").ExtensionPageEntry) => Promise<void> | void;
+  onClosePluginPage?: (page: { pluginId: string; surfaceId: string }) => Promise<void> | void;
+  /** The base of this pane's runtime: a plugin page's calls go to it. */
+  pluginRuntime?: string;
   onActiveFile?: (path: string | undefined) => void;
   onExternal: (url: string) => void;
   onAddToChat?: (reference: string) => void;
@@ -176,6 +186,17 @@ export function WorkbenchPanel({
     setFailed("");
     setSelected(key);
   }, []);
+  const openPluginPage = useCallback(async (page: import("../port/surface_replay").ExtensionPageEntry) => {
+    const key = `extension:${page.pluginId}:${page.surfaceId}`;
+    setDismissed((closed) => {
+      if (!closed.has(key)) return closed;
+      const next = new Set(closed);
+      next.delete(key);
+      return next;
+    });
+    await onOpenPluginPage?.(page);
+    select(key);
+  }, [onOpenPluginPage, select]);
   const { pick, follow, supersede, current } = useBrowserSelection(port, select, allTabs);
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set()),
     [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -330,9 +351,12 @@ export function WorkbenchPanel({
         ...openFiles.map((path) => ({ kind: "file", path }) as const),
         ...agents,
         ...terminals.tabs,
-        ...(pluginPages ?? []).map((p) => ({ kind: "extension", ...p }) as const),
+        ...(pluginPages ?? []).map((p) => ({
+          kind: "extension", ...p,
+          icon: pluginPageCatalog.find((c) => c.pluginId === p.pluginId && c.surfaceId === p.surfaceId)?.icon,
+        }) as const),
       ].filter((s) => !dismissed.has(keyOf(s))),
-    [changesOpen, browsers, tabs, openFiles, agents, terminals.tabs, dismissed, pluginPages],
+    [changesOpen, browsers, tabs, openFiles, agents, terminals.tabs, dismissed, pluginPages, pluginPageCatalog],
   );
   const active =
     surfaces.find((s) => keyOf(s) === selected) ??
@@ -464,7 +488,7 @@ export function WorkbenchPanel({
       if (openingBrowser.current === page) openingBrowser.current = null;
     }
   };
-  const { close: closeTabs, closing, closeFailure } = useTabClose({ port, surfaces, selected, showFiles: showFiles || launcher, setBrowsers, setOpenFiles, setAgents, setDismissed, setSelected, setLauncher, onCloseManual, onCloseSelected: () => setFailed("") });
+  const { close: closeTabs, closing, closeFailure } = useTabClose({ port, surfaces, selected, showFiles: showFiles || launcher, setBrowsers, setOpenFiles, setAgents, setDismissed, setSelected, setLauncher, onCloseManual, onCloseSelected: () => setFailed(""), onCloseExtension: onClosePluginPage ? (pluginId, surfaceId) => onClosePluginPage({ pluginId, surfaceId }) : undefined });
   const close = (targets: Surface[]) => { supersede(); return terminals.guard(targets, closeTabs); };
   const dismissTabMenu = useCallback(() => setTabMenu(null), []);
   const [tabMenu, setTabMenu] = useState<{ surface: Surface; x: number; y: number; anchor: HTMLElement } | null>(null);
@@ -629,6 +653,7 @@ export function WorkbenchPanel({
               onFiles={chooseFiles}
               onBrowser={() => void addBrowser()} onTerminal={() => void terminals.open()}
               recent={recentFiles} onOpenFile={openFile}
+              pages={pluginPageCatalog} onOpenPage={(page) => void openPluginPage(page)}
             />
           )}
           <div className="workbench-content" ref={canvas} hidden={launcher || !active} data-action-contextmenu="workbench.quote-selection" {...textMenu.readerProps}>
@@ -650,7 +675,7 @@ export function WorkbenchPanel({
           {active?.kind === "job" && <JobRunView key={active.id} port={port} id={active.id} name={active.name} shown={shown && !launcher} />}
           {active?.kind === "agent" && <AgentRunView key={active.ref} port={port} run={active} shown={shown && !launcher} onShowCall={onShowCall} />}
           {active?.kind === "extension" && (
-            <PluginPage key={keyOf(active)} plugin={active.pluginId} entry={active.entry} shown={shown && !launcher} />
+            <PluginPage key={keyOf(active)} plugin={active.pluginId} entry={active.entry} runtime={pluginRuntime} shown={shown && !launcher} />
           )}
           {active?.kind === "file" && (
             <>

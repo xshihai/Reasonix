@@ -2814,6 +2814,17 @@ function sleepingViews({ sleepAfterMs = 5, sweepMs = 5, maxAwake = 6, capturePag
     isDevToolsOpened() {
       return this.devTools;
     }
+    setAudioMuted(muted) {
+      this.muted = muted;
+    }
+    openDevTools() {
+      this.devTools = true;
+      this.emit("devtools-opened");
+    }
+    closeDevTools() {
+      this.devTools = false;
+      this.emit("devtools-closed");
+    }
     setWindowOpenHandler(handler) {
       this.openHandler = handler;
     }
@@ -3189,6 +3200,67 @@ test("a page playing audio does not sleep", async (t) => {
   contents.audible = false;
   await later(40);
   assert.ok(views.asleep(handle.targetId), "the quieted page sleeps again");
+});
+
+test("a muted page comes back from a sleep as quiet as it was left", async (t) => {
+  const { views, created, page } = sleepingViews({ sleepAfterMs: 60, sweepMs: 5 });
+  t.after(() => views.closeAll());
+  const told = [];
+  views.send = (channel, payload) => told.push([channel, payload]);
+  const { handle } = page();
+  assert.equal(views.mute(handle.targetId, true), true);
+  assert.equal(created[0].webContents.muted, true, "the page on screen is silenced at once");
+  assert.deepEqual(told.at(-1), ["browser:page-state", { targetId: handle.targetId, muted: true, audible: false, devTools: false }], "the window is told what the page now is");
+  assert.equal(views.mute("no-such-page", true), false, "nothing answers for a page that is gone");
+  await later(100);
+  assert.ok(views.asleep(handle.targetId), "a silent page sleeps like any other");
+  await handle.send("Page.captureScreenshot", { format: "png" });
+  assert.equal(created.length, 2, "waking built the view again");
+  assert.equal(created[1].webContents.muted, true, "the page comes back as quiet as it was left");
+  assert.equal(views.pageState(handle.targetId).muted, true);
+  assert.equal(views.mute(handle.targetId, false), false);
+  assert.equal(created[1].webContents.muted, false, "and it sounds again on request");
+  // A page sounding behind its mute is still shown as sounding, so the person
+  // knows what unmuting will let out.
+  created[1].webContents.audible = true;
+  created[1].webContents.emit("media-started-audio-playing");
+  assert.deepEqual(told.at(-1)[1], { targetId: handle.targetId, muted: false, audible: true, devTools: false }, "the page's own change reaches the window");
+});
+
+test("a page's developer tools open in their own window, by button or by key, and close again", async (t) => {
+  const { views, created, page } = sleepingViews({ sleepAfterMs: 60_000, sweepMs: 60_000 });
+  t.after(() => views.closeAll());
+  views.send = () => {};
+  const { handle } = page();
+  const contents = created[0].webContents;
+  assert.equal(views.devtools(handle.targetId), true, "the button opens them");
+  assert.ok(contents.devTools);
+  assert.equal(views.pageState(handle.targetId).devTools, true);
+  assert.equal(views.devtools(handle.targetId), false, "and the same button closes them");
+  assert.equal(contents.devTools, false);
+  views.shown = handle.targetId;
+  const event = { prevented: false, preventDefault() { this.prevented = true; } };
+  contents.emit("before-input-event", event, { type: "keyDown", key: "F12" });
+  assert.ok(event.prevented && contents.devTools, "F12 in the page opens its tools and reaches nothing else");
+  contents.emit("before-input-event", event, { type: "keyDown", key: "I", shift: true, control: true });
+  assert.equal(contents.devTools, false, "the shifted chord closes them again");
+  contents.emit("before-input-event", event, { type: "keyDown", key: "I", shift: true });
+  assert.equal(contents.devTools, false, "a chord without the platform's modifier is the page's own key");
+  views.shown = "";
+  contents.emit("before-input-event", event, { type: "keyDown", key: "F12" });
+  assert.equal(contents.devTools, false, "a page nobody is looking at does not grow a window");
+  assert.equal(views.devtools(handle.targetId, true), true);
+  await later(40);
+  assert.equal(views.asleep(handle.targetId), null, "a page with its tools open is not slept");
+  // A slept page asked for its tools wakes with them open.
+  views.devtools(handle.targetId, false);
+  await views.sleep(views.entries.get(handle.targetId));
+  assert.ok(views.asleep(handle.targetId));
+  views.devtools(handle.targetId, true);
+  await later(40);
+  assert.equal(created.length, 2, "the page was woken for its tools");
+  assert.ok(created[1].webContents.devTools, "and came back with them open");
+  assert.equal(views.devtools("no-such-page"), false);
 });
 
 test("rewind notice dismissal survives the desktop preference disk round trip", (t) => {

@@ -39,7 +39,7 @@ func (s extensionSession) SubmitPrompt(_ context.Context, plugin string, p proto
 	if err != nil {
 		return protocol.PromptSubmitResult{}, err
 	}
-	switch err := c.QueueExtensionPrompt(plugin, p.Text); {
+	switch err := c.QueueExtensionPromptWithMode(plugin, p.Text, p.Mode); {
 	case errors.Is(err, control.ErrExtensionSubmitRate):
 		return protocol.PromptSubmitResult{Refused: protocol.PromptSubmitRefusedPerTurn}, nil
 	case errors.Is(err, control.ErrExtensionSubmitTooLong):

@@ -1,5 +1,6 @@
 "use strict";
 const http = require("node:http");
+const { runtimeBase } = require("./runtimebase");
 
 // Must match serve.TokenCookie.
 const TOKEN_COOKIE = "reasonix_token";
@@ -44,12 +45,13 @@ class StudioHost {
   // pluginRPC is a page's broker call, made from the process that holds the
   // token: the page itself never sees one. A refusal carries the kernel's own
   // words back to the page, because "not running" and "no such method" are
-  // different things to fix.
-  async pluginRPC(plugin, method, args) {
+  // different things to fix. runtime is the base of the pane that opened the
+  // page, so the call reaches that pane's conversation and no other.
+  async pluginRPC(plugin, method, args, runtime = "") {
     const name = String(plugin || "");
     let res;
     try {
-      res = await this.request("POST", `/plugins/${encodeURIComponent(name)}/rpc`, { method, args });
+      res = await this.request("POST", `${runtimeBase(runtime)}/plugins/${encodeURIComponent(name)}/rpc`, { method, args });
     } catch (err) {
       throw new Error(`the kernel is unreachable: ${err.message}`);
     }

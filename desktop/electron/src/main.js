@@ -473,6 +473,18 @@ ipcMain.handle("browser:trust-certificate", (event, targetId) =>
 ipcMain.handle("browser:login-answer", (event, id, username, password) => {
   if (fromWindow(event)) browserViews?.answerLogin(String(id), String(username || ""), String(password || ""));
 });
+// The two things a person wants from a page they are watching that the kernel
+// has no part in: whether it makes a sound, and a look inside it. Both reach
+// the window's own view of the page; neither is told to the agent.
+ipcMain.handle("browser:mute", (event, targetId, muted) => {
+  if (fromWindow(event)) browserViews?.mute(String(targetId), muted === true);
+});
+ipcMain.handle("browser:devtools", (event, targetId, open) => {
+  if (fromWindow(event)) browserViews?.devtools(String(targetId), typeof open === "boolean" ? open : null);
+});
+ipcMain.handle("browser:page-state", (event, targetId) =>
+  fromWindow(event) ? (browserViews?.pageState(String(targetId)) ?? null) : null,
+);
 ipcMain.handle("shell:open-external", (event, raw) => {
   if (!fromWindow(event)) return;
   const target = externalTarget(raw);
@@ -581,7 +593,7 @@ app.whenReady().then(() => {
   if (!primary || quitting) return;
   // A page's broker call is made here, with the token this process already
   // holds, so a page never gets one of its own.
-  installPluginPages({ ipcMain, fromWindow, rpc: (plugin, method, args) => client.pluginRPC(plugin, method, args) });
+  installPluginPages({ ipcMain, fromWindow, rpc: (plugin, method, args, runtime) => client.pluginRPC(plugin, method, args, runtime) });
   windowShortcut = createGlobalShortcut({
     globalShortcut,
     binding: savedPrefs[SHORTCUT_PREF] ?? "",

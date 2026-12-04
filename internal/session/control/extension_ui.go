@@ -28,6 +28,15 @@ type ExtensionActionView struct {
 	Slash    string
 }
 
+// ExtensionPageView is one declared workbench page a user may open.
+type ExtensionPageView struct {
+	PluginID  string
+	SurfaceID string
+	Title     string
+	Entry     string
+	Icon      string
+}
+
 // SetExtensionUI installs the extension UI hub after construction. Boot uses
 // it because sidecars — and therefore the hub — only exist after snapshot
 // assembly, which runs after New. The first non-nil install wins; a
@@ -84,6 +93,42 @@ func (c *Controller) ExtensionActions() []ExtensionActionView {
 		})
 	}
 	return out
+}
+
+// ExtensionPages enumerates the declared workbench pages. The catalog is
+// host-owned state: it says what a user may open, not what is open now.
+func (c *Controller) ExtensionPages() []ExtensionPageView {
+	h := c.extensionUIHub()
+	if h == nil {
+		return nil
+	}
+	pages := h.Pages()
+	out := make([]ExtensionPageView, 0, len(pages))
+	for _, page := range pages {
+		out = append(out, ExtensionPageView{
+			PluginID: page.PluginID, SurfaceID: page.SurfaceID,
+			Title: page.Title, Entry: page.Entry, Icon: page.Icon,
+		})
+	}
+	return out
+}
+
+// OpenExtensionPage puts one declared page into the current conversation.
+func (c *Controller) OpenExtensionPage(pluginID, surfaceID string) error {
+	h := c.extensionUIHub()
+	if h == nil {
+		return errors.New("no extension UI hub is installed (no extension runtimes started)")
+	}
+	return h.OpenPage(pluginID, surfaceID, "")
+}
+
+// CloseExtensionPage removes an opened page from the current conversation.
+func (c *Controller) CloseExtensionPage(pluginID, surfaceID string) error {
+	h := c.extensionUIHub()
+	if h == nil {
+		return errors.New("no extension UI hub is installed (no extension runtimes started)")
+	}
+	return h.ClosePage(pluginID, surfaceID, "")
 }
 
 // InvokeExtensionAction invokes one registered action by its public

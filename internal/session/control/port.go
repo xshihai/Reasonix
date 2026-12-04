@@ -558,6 +558,14 @@ type SideSessions interface {
 	CloseSide(id string)
 }
 
+// ExtensionPages is the desktop-only catalog and open/close acts for workbench
+// pages. ACP degrades a web surface to a line naming the desktop-only surface.
+type ExtensionPages interface {
+	ExtensionPages() []ExtensionPageView
+	OpenExtensionPage(pluginID, surfaceID string) error
+	CloseExtensionPage(pluginID, surfaceID string) error
+}
+
 // SessionAPI is the full driving port — the composition of every sub-port, for
 // a frontend that drives all of it: the TUI does, and the HTTP server all but
 // one. A leaner frontend names EditorAPI instead.
@@ -582,6 +590,7 @@ type SessionAPI interface {
 	SessionHistory
 	MemoryControl
 	Capabilities
+	ExtensionPages
 	Status
 	SessionPersistence
 	Input

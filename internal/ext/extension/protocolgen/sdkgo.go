@@ -36,6 +36,7 @@ var sdkEnumPrefixes = map[string]string{
 	"ProviderErrorCode": "",
 	"ContentEncoding":   "Content",
 	"SessionReadKind":   "SessionRead",
+	"PromptSubmitMode":  "PromptSubmit",
 	"ErrorReason":       "Err",
 }
 

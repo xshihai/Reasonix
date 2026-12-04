@@ -654,6 +654,7 @@
   .bbar { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--hair) }
   .bbar .vtabs { overflow-x: auto }
   .btab { max-width: 220px; overflow: hidden; text-overflow: ellipsis }
+  .btab-mark { vertical-align: -1px; margin-left: 5px; color: var(--faint) }
   .bnav { display: flex; align-items: center; gap: 4px }
   .bbtn {
     flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm);

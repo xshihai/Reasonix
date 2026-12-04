@@ -44,6 +44,8 @@ type InboxRequest struct {
 	Idempotency   string
 	Invocations   []InvocationRequest
 	Extra         map[string]string
+	// WorkflowMode carries PromptEnvelope.WorkflowMode for the item this request creates.
+	WorkflowMode string
 	// FreezeRefs lists workspace-relative paths to freeze at enqueue time.
 	FreezeRefs []string
 	// Via is the paired device the item came from; nil is the window.
@@ -346,6 +348,7 @@ func (c *Controller) EnqueueInbox(req InboxRequest) (sessioninbox.InboxReceipt, 
 		ExplicitRefs: append([]string(nil), req.FreezeRefs...),
 		Invocations:  sessionInboxInvocations(req.Invocations),
 		Extra:        maps.Clone(req.Extra),
+		WorkflowMode: strings.TrimSpace(req.WorkflowMode),
 		Via:          req.Via,
 	}
 	// Text the host wrote for another party is data: an @token in it names nothing here.
@@ -443,6 +446,7 @@ func (c *Controller) UpdateInboxItem(id, display, raw, submit string) (sessionin
 		Invocations:  append([]sessioninbox.StructuredInvocation(nil), previous.Invocations...),
 		Attachments:  append([]string(nil), previous.Attachments...),
 		Extra:        maps.Clone(previous.Extra),
+		WorkflowMode: previous.WorkflowMode,
 		Via:          previous.Via,
 	}
 	env.FrozenRefBlock, env.FrozenImages, env.ReferenceErrors = c.freezeInboxReferences(context.Background(), submit, env.ExplicitRefs)

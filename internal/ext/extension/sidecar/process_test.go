@@ -3,6 +3,8 @@ package sidecar
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -46,6 +48,32 @@ func TestResolveRuntimeCommandExpandsPluginRoot(t *testing.T) {
 	}
 	if !strings.HasPrefix(got, root) || !strings.HasSuffix(got, "sidecar") {
 		t.Fatalf("expanded command = %q, want inside %q", got, root)
+	}
+}
+
+// A manifest addresses its sidecar the same way on every platform. Where the OS
+// starts a program only under an executable suffix, the launcher resolves the
+// suffixed file the build wrote instead of failing on the bare name.
+func TestResolveRuntimeCommandResolvesPlatformSuffix(t *testing.T) {
+	root := testenv.TempDir(t)
+	stem := filepath.Join(root, "bin", "sidecar")
+	built := stem
+	if runtime.GOOS == "windows" {
+		built = stem + ".exe"
+	}
+	if err := os.MkdirAll(filepath.Dir(built), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(built, []byte("fixture"), 0o755); err != nil {
+		t.Fatalf("write %s: %v", built, err)
+	}
+
+	got, err := resolveRuntimeCommand(&pluginpkg.RuntimeSpec{Command: "${REASONIX_PLUGIN_ROOT}/bin/sidecar"}, root)
+	if err != nil {
+		t.Fatalf("resolveRuntimeCommand: %v", err)
+	}
+	if got != built {
+		t.Fatalf("resolved command = %q, want %q", got, built)
 	}
 }
 

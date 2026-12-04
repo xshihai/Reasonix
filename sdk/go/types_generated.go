@@ -531,8 +531,16 @@ const (
 
 // PromptSubmitParams is a generated Extension Protocol v2 wire DTO.
 type PromptSubmitParams struct {
-	Text string `json:"text" validate:"nonempty"`
+	Text string           `json:"text" validate:"nonempty"`
+	Mode PromptSubmitMode `json:"mode,omitempty"`
 }
+
+// PromptSubmitMode is a generated Extension Protocol v2 string enum.
+type PromptSubmitMode string
+
+const (
+	PromptSubmitPlan PromptSubmitMode = "plan"
+)
 
 // PromptSubmitResult is a generated Extension Protocol v2 wire DTO.
 type PromptSubmitResult struct {

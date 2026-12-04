@@ -153,6 +153,9 @@ class BrowserViews {
       pending: new Set(),
       showing: false,
       dialog: false,
+      // Whether the person silenced this page. It lives on the entry, so a
+      // page that sleeps comes back as quiet as it was left.
+      muted: false,
       closed: false,
     };
     // The burial of a target is the one thing the kernel is told of, so it
@@ -217,6 +220,12 @@ class BrowserViews {
     entry.view = view;
     entry.mainFrame = "";
     const contents = view.webContents;
+    if (entry.muted) this.silence(contents, true);
+    // What the window shows of a page changes from the page's own side too: a
+    // video may start sounding, and the tools may be closed from their window.
+    for (const event of ["media-started-audio-playing", "media-paused", "devtools-opened", "devtools-closed"]) {
+      contents.on(event, () => this.reportState(entry));
+    }
     const allowed = (to) => guestNavigationAllowed(to, this.kernelOrigin);
     contents.on("will-navigate", (event, to) => {
       if (!allowed(to)) event.preventDefault();
@@ -247,6 +256,15 @@ class BrowserViews {
     // a press that went there never reaches the window's own page, so it is
     // taken here and the picker is started where the person is looking.
     contents.on("before-input-event", (event, input) => {
+      // The keys every browser gives its tools work in the page too: the page
+      // holds the keyboard while the person is in it, and the window's own
+      // menu never hears them. Only the page on screen answers, so a page the
+      // agent drives behind it does not grow a window nobody asked for.
+      if (input && input.type === "keyDown" && !input.isAutoRepeat && devtoolsKey(input) && entry.targetId === this.shown) {
+        event.preventDefault();
+        this.devtools(entry.targetId);
+        return;
+      }
       if (!input || input.type !== "keyDown" || input.isAutoRepeat || !input.key || !input.shift) return;
       if (String(input.key).toLowerCase() !== "c") return;
       if (process.platform === "darwin" ? !input.meta : !input.control) return;
@@ -647,6 +665,72 @@ class BrowserViews {
     }
   }
 
+  // mute silences one page or lets it sound again, and answers with whether it
+  // is muted now. A slept page has no sound to still: the choice is kept on the
+  // entry and said to the view a wake builds.
+  mute(targetId, muted) {
+    const entry = this.entries.get(targetId);
+    if (!entry) return false;
+    entry.muted = !!muted;
+    const contents = entry.view && entry.view.webContents;
+    if (contents && !contents.isDestroyed()) this.silence(contents, entry.muted);
+    this.reportState(entry);
+    return entry.muted;
+  }
+
+  silence(contents, muted) {
+    if (typeof contents.setAudioMuted === "function") contents.setAudioMuted(muted);
+  }
+
+  // devtools opens the page's developer tools in a window of their own — a view
+  // has no frame to dock them in — or closes them; with no preference it
+  // toggles. A slept page is woken first, as a control is, and answers whether
+  // the tools are meant to be open once that has happened.
+  devtools(targetId, open = null) {
+    const entry = this.entries.get(targetId);
+    if (!entry) return false;
+    if (entry.slept) {
+      this.wake(entry).then(() => this.devtools(targetId, open)).catch(() => {});
+      return !!open;
+    }
+    const contents = entry.view && entry.view.webContents;
+    if (!contents || contents.isDestroyed()) return false;
+    const opened = this.toolsOpen(contents);
+    const next = typeof open === "boolean" ? open : !opened;
+    entry.lastTouch = Date.now();
+    if (next && !opened) contents.openDevTools({ mode: "detach" });
+    else if (!next && opened) contents.closeDevTools();
+    // Electron says so itself a moment later, through devtools-opened; the
+    // answer is for the click that asked, so the button changes under it.
+    return next;
+  }
+
+  toolsOpen(contents) {
+    return typeof contents.isDevToolsOpened === "function" && contents.isDevToolsOpened();
+  }
+
+  // What the window shows of a page's sound and tools, read from the page
+  // itself rather than remembered, so a tools window closed by hand is seen.
+  state(entry) {
+    const contents = entry.view && entry.view.webContents;
+    const live = !!(contents && !contents.isDestroyed());
+    return {
+      targetId: entry.targetId,
+      muted: entry.muted,
+      audible: !!(live && typeof contents.isCurrentlyAudible === "function" && contents.isCurrentlyAudible()),
+      devTools: !!(live && this.toolsOpen(contents)),
+    };
+  }
+
+  pageState(targetId) {
+    const entry = this.entries.get(targetId);
+    return entry ? this.state(entry) : null;
+  }
+
+  reportState(entry) {
+    this.send("browser:page-state", this.state(entry));
+  }
+
   // pick arms one page's element picker and answers what the person pointed
   // at, or { cancelled: true } when they pressed Escape, navigated away, or
   // left it longer than a pick may wait. The highlight and the hover card are
@@ -946,6 +1030,15 @@ class BrowserViews {
     for (const id of [...this.logins.keys()]) this.answerLogin(id);
     for (const entry of [...this.entries.values()]) entry.close();
   }
+}
+
+// The keys that open the tools in any browser: F12, or Ctrl/Cmd+Shift+I, which
+// a Mac writes with Option in the chord's place.
+function devtoolsKey(input) {
+  const key = String(input.key || "");
+  if (key === "F12") return true;
+  if (key.toLowerCase() !== "i" || !input.shift) return false;
+  return process.platform === "darwin" ? !!input.meta && !!input.alt : !!input.control;
 }
 
 function hostOf(raw) {

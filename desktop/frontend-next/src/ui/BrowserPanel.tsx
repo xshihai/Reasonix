@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowLeft, ArrowRight, ExternalLink, Globe, MousePointerClick, RotateCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Globe, MousePointerClick, RotateCw, SquareTerminal, Volume2, VolumeX } from "lucide-react";
 import { t } from "../i18n";
 import { reason } from "../i18n/kernel";
 import type { AgentPort, BrowserTab } from "../port/port";
-import { host, type BrowserControl, type BrowserLoadFailure, type BrowserPickEnd, type BrowserRefusal, type PickedElement } from "../port/host";
+import { host, type BrowserControl, type BrowserLoadFailure, type BrowserPageState, type BrowserPickEnd, type BrowserRefusal, type PickedElement } from "../port/host";
 import { SWAP_MARK } from "./swap";
 import { occluded, visibleBox } from "./occlusion";
 import { BrowserFailure } from "./BrowserFailure";
@@ -208,7 +208,30 @@ function AgentBrowserView({ tabs, shown, showTabs = true, onOpenDocument, editPa
   const [picking, setPicking] = useState(false);
   const [element, setElement] = useState<PickedElement | null>(null);
   const [pickEnd, setPickEnd] = useState("");
+  // What the shell knows of each page beyond its address: whether it is muted,
+  // sounding, or has its developer tools open.
+  const [pages, setPages] = useState<Record<string, BrowserPageState>>({});
   const target = current?.target ?? "";
+  const page = pages[target];
+  useEffect(
+    () =>
+      host().onBrowserPageState((next) =>
+        setPages((prev) => {
+          const known = prev[next.targetId];
+          if (known && known.muted === next.muted && known.audible === next.audible && known.devTools === next.devTools) return prev;
+          return { ...prev, [next.targetId]: next };
+        }),
+      ),
+    [],
+  );
+  // A page already open has a state the shell told of before this panel
+  // listened, so it is asked once for every page it shows.
+  useEffect(() => {
+    if (!target) return;
+    void host()
+      .browserPageState(target)
+      .then((next) => next && setPages((prev) => ({ ...prev, [next.targetId]: next })));
+  }, [target]);
   const failure = failures[target];
 
   useEffect(() => setAddress(current?.url ?? ""), [current?.url]);
@@ -348,6 +371,7 @@ function AgentBrowserView({ tabs, shown, showTabs = true, onOpenDocument, editPa
           {tabs.map((tab) => (
             <button key={tab.target} className="tab btab" role="tab" data-action="browser.tab" data-target={tab.id} aria-selected={tab.target === target} title={tab.url} onClick={() => setPicked(tab.target)}>
               {tab.title || tab.url || t("common.blank_page")}
+              {pages[tab.target]?.muted && <VolumeX className="btab-mark" size={12} aria-hidden="true" />}
             </button>
           ))}
         </div>}
@@ -357,6 +381,16 @@ function AgentBrowserView({ tabs, shown, showTabs = true, onOpenDocument, editPa
           <button className="bbtn" data-action="browser.control" data-target={current?.id} data-value="reload" aria-label={t("common.reload")} title={t("common.reload")} onClick={() => control("reload")}><RotateCw size={16} /></button>
           {host().picksBrowserElements() && (
             <button className="bbtn" data-action="browser.pick" aria-pressed={picking} disabled={!target || !!failure} aria-label={t("workbench.pick_element")} title={t("workbench.pick_element")} onClick={pick}><MousePointerClick size={16} /></button>
+          )}
+          {host().mutesBrowserTabs() && (
+            <button className="bbtn" data-action="browser.mute" data-target={current?.id} aria-pressed={!!page?.muted} disabled={!target} aria-label={page?.muted ? t("workbench.unmute_tab") : t("workbench.mute_tab")} title={page?.muted ? t("workbench.unmute_tab") : t("workbench.mute_tab")} onClick={() => target && void host().muteBrowserView(target, !page?.muted)}>
+              {page?.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            </button>
+          )}
+          {host().opensBrowserDevTools() && (
+            <button className="bbtn" data-action="browser.devtools" data-target={current?.id} aria-pressed={!!page?.devTools} disabled={!target} aria-label={page?.devTools ? t("workbench.close_devtools") : t("workbench.open_devtools")} title={page?.devTools ? t("workbench.close_devtools") : t("workbench.open_devtools")} onClick={() => target && void host().openBrowserDevTools(target)}>
+              <SquareTerminal size={16} />
+            </button>
           )}
           <button className="bbtn" data-action="browser.external" disabled={!documentPath && !/^https?:\/\//i.test(current?.url ?? "")} aria-label={documentPath ? t("workbench.open_this_file_with_the") : t("workbench.open_this_page_in_the")} title={documentPath ? t("workbench.open_this_file_with_the") : t("workbench.open_this_page_in_the")} onClick={() => (documentPath ? openDocument() : current && void host().openExternal(current.url))}><ExternalLink size={16} /></button>
           <form className="baddr" data-action="browser.navigate" data-target={current?.id} onSubmit={go}>

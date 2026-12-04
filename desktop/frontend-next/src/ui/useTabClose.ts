@@ -11,9 +11,10 @@ interface Props {
   setBrowsers: Setter<string[]>; setOpenFiles: Setter<string[]>; setAgents: Setter<RunTab[]>; setDismissed: Setter<Set<string>>;
   setSelected: Setter<string>; onCloseManual: () => void; onCloseSelected: () => void;
   setLauncher?: Setter<boolean>;
+  onCloseExtension?: (pluginId: string, surfaceId: string) => Promise<void> | void;
 }
 
-export function useTabClose({ port, surfaces, selected, showFiles, setBrowsers, setOpenFiles, setAgents, setDismissed, setSelected, onCloseManual, onCloseSelected, setLauncher }: Props) {
+export function useTabClose({ port, surfaces, selected, showFiles, setBrowsers, setOpenFiles, setAgents, setDismissed, setSelected, onCloseManual, onCloseSelected, setLauncher, onCloseExtension }: Props) {
   const current = useRef({ surfaces, selected, showFiles });
   current.current = { surfaces, selected, showFiles };
   const pending = useRef(false);
@@ -30,6 +31,7 @@ export function useTabClose({ port, surfaces, selected, showFiles, setBrowsers, 
         try {
           if (surface.kind === "browser") await port.browserClose(surface.tab.id);
           else if (surface.kind === "terminal") await port.closeTerminal(surface.id);
+          else if (surface.kind === "extension") await onCloseExtension?.(surface.pluginId, surface.surfaceId);
           closed.add(keyOf(surface));
         } catch (e) {
           failures.push(t("workbench.could_not_close_name_why", { name: labelOf(surface, {}), why: reason(e) }));

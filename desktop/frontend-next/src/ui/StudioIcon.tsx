@@ -44,6 +44,11 @@ const ICONS = {
 
 export type StudioIconName = keyof typeof ICONS;
 
+/** Whether a manifest-supplied string names an icon this build can draw. */
+export function isStudioIconName(name: string | undefined): name is StudioIconName {
+  return !!name && Object.prototype.hasOwnProperty.call(ICONS, name);
+}
+
 export function StudioIcon({ name, className, ...props }: SVGProps<SVGSVGElement> & { name: StudioIconName }) {
   const Icon = ICONS[name];
   return <Icon className={["studio-icon", className].filter(Boolean).join(" ")} size={16} strokeWidth={1.8} aria-hidden="true" focusable="false" {...props} />;

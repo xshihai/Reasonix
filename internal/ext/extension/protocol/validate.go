@@ -45,6 +45,7 @@ var enumTypes = map[reflect.Type][]string{
 	reflect.TypeFor[ProviderErrorCode](): values(ProviderFailed, ProviderInterrupted),
 	reflect.TypeFor[ContentEncoding]():   values(ContentUTF8),
 	reflect.TypeFor[SessionReadKind]():   values(SessionReadUsage, SessionReadMessages),
+	reflect.TypeFor[PromptSubmitMode]():  values(SubmitPlanMode),
 }
 
 func init() {

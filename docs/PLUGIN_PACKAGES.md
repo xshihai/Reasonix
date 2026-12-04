@@ -489,6 +489,9 @@ see `docs/EXTENSION_PROTOCOL.generated.md` for the method index and
 - `command`/`args`/`env` are **exec form only** — the command is the
   executable (never shell-interpreted); `${REASONIX_PLUGIN_ROOT}` expands to
   the installed plugin root.
+- Write `command` without a platform suffix (`bin/example`, not
+  `bin/example.exe`): Windows resolves the suffixed file the build wrote, POSIX
+  starts the exact name, so one manifest serves both.
 - `intercepts` lists the events the extension wants to intercept (for example
   `input.receive`, `tool.before`, `permission.decision`); `replaces` declares
   the replacement slots it may own (`system_prompt`, `context`,

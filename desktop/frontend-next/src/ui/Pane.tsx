@@ -10,6 +10,7 @@ import { hasPendingDecision, posture, runState } from "./decisions";
 import { createPortal } from "react-dom";
 import type { Checkpoint, ContextBreakdown, JobEntry, McpEntry, SessionStatus, WorkspaceChanges, WorkspaceGit } from "../port/port";
 import type { TrajectoryRead } from "../port/wire";
+import type { ExtensionPageEntry } from "../port/surface_replay";
 import { chipLabel, initialState, quoteAmount, reduce } from "../state/session";
 import type { CurrencyAmount } from "../state/session";
 import { pairCheckpoints } from "../state/checkpoints";
@@ -28,7 +29,7 @@ import { Composer } from "./Composer";
 import { draftKey } from "./drafts";
 import { Queue, waiting } from "./Queue";
 import { SlottedView } from "./SlottedView";
-import { key as slotKey } from "./slots";
+import { key as slotKey, WORKBENCH_SLOT } from "./slots";
 import { Metrics } from "./Metrics";
 import { railOf } from "./panels/derive";
 import { accountOf, useHidesAmounts, useWallet } from "./wallet";
@@ -126,6 +127,7 @@ function PaneView({ port, hub, rt, title, active, visible, sideHost, side, onFoc
   useRevealAgentPages(pages, active && !rt.host, revealBrowser);
   useRevealBrowserOpen(s.items, active && !rt.host, revealBrowser);
   const [surfaces, setSurfaces] = useState(0);
+  const [pageCatalog, setPageCatalog] = useState<ExtensionPageEntry[]>([]);
   // Analysis owns the whole working canvas. A docked browser and the composer
   // are useful while talking to the agent, but both compete with the timeline
   // for exactly the horizontal/vertical space the analysis view explains.
@@ -172,6 +174,29 @@ function PaneView({ port, hub, rt, title, active, visible, sideHost, side, onFoc
   const { pacer, shown } = useBackgroundDeltas(visible, dispatch, trajDispatch);
 
   const surfaceReplay = useSurfaceReplay(port, dispatch);
+  useEffect(() => {
+    let live = true;
+    void port.extensionPages().then((pages) => { if (live) setPageCatalog(pages); }).catch(() => { if (live) setPageCatalog([]); });
+    return () => { live = false; };
+  }, [port]);
+  const openPage = useCallback(async (page: ExtensionPageEntry) => {
+    try {
+      await port.openExtensionPage(page.pluginId, page.surfaceId);
+      dispatch({ kind: "extension_surface", extension: {
+        pluginId: page.pluginId, surfaceId: page.surfaceId, kind: "view",
+        view: { slot: WORKBENCH_SLOT, entry: page.entry, title: page.title, body: [] },
+      } });
+    } catch (e) { fail(e); }
+  }, [port, fail]);
+  const closePage = useCallback(async (page: { pluginId: string; surfaceId: string }) => {
+    try {
+      await port.closeExtensionPage(page.pluginId, page.surfaceId);
+      dispatch({ kind: "extension_surface", extension: {
+        pluginId: page.pluginId, surfaceId: page.surfaceId, kind: "view", code: "surface.expired",
+        view: { slot: WORKBENCH_SLOT, body: [] },
+      } });
+    } catch (e) { fail(e); }
+  }, [port, fail]);
   const { load: readHistory, paging: historyPaging } = useHistoryPages(port, dispatch);
 
   const reloadMcp = useCallback(() => {
@@ -615,6 +640,10 @@ function PaneView({ port, hub, rt, title, active, visible, sideHost, side, onFoc
             pluginPages={(s.workbench ?? []).flatMap((v) => (v.view?.entry ? [{
               pluginId: v.pluginId, surfaceId: v.surfaceId, title: v.view.title ?? v.surfaceId, entry: v.view.entry,
             }] : []))}
+            pluginPageCatalog={pageCatalog}
+            onOpenPluginPage={(page) => void openPage(page)}
+            onClosePluginPage={(page) => void closePage(page)}
+            pluginRuntime={rt.base}
             onActiveFile={onActiveFile}
             scheme={theme === "light" ? "light" : "dark"}
             changes={tree?.changes ?? []} onTreeChanged={refreshTree} revealChanges={revealChanges} revealFiles={revealFiles} toggleFiles={toggleFiles} terminalRequest={terminalPulse}

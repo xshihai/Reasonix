@@ -81,6 +81,37 @@ func TestAPromptAnExtensionQueuesIsHostAuthoredAndLabelledWithItsSource(t *testi
 	}
 }
 
+// An extension's prompt is input like any other, so a fresh pane that has never
+// spoken still receives it. Refusing it claimed there was no session when the
+// pane showing the plugin was exactly that session.
+func TestAnExtensionPromptReachesAFreshPaneThatHasNotSpokenYet(t *testing.T) {
+	t.Setenv("REASONIX_HOME", testenv.TempDir(t))
+	dir := testenv.TempDir(t)
+	// The queue dispatches the prompt as a turn, so the runner is released the
+	// moment the test has looked at the queue.
+	runner := &heldRunner{started: make(chan string, 1), release: make(chan struct{})}
+	close(runner.release)
+	c := New(Options{Runner: runner, Sink: event.Discard, SessionDir: dir, Label: "test"})
+	t.Cleanup(func() { c.Close(); c.autosaveWG.Wait() })
+
+	if c.SessionPath() != "" {
+		t.Fatal("a fresh pane is expected to hold no session path yet")
+	}
+	if err := c.QueueExtensionPrompt("mod-x", "hello from the plugin"); err != nil {
+		t.Fatalf("a fresh pane refused the plugin's prompt: %v", err)
+	}
+	if c.SessionPath() == "" {
+		t.Fatal("the queued prompt landed nowhere: no session was pinned to hold it")
+	}
+	var found bool
+	for _, item := range c.InboxSnapshot().Items {
+		found = found || strings.HasPrefix(item.Source, "extension:")
+	}
+	if !found {
+		t.Fatalf("nothing queued: %+v", c.InboxSnapshot().Items)
+	}
+}
+
 func TestAnExtensionMayQueueOnlyTheUsersCountPerTurn(t *testing.T) {
 	c, r := heldController(t)
 	startTurn(t, c, r)

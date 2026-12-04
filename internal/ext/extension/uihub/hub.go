@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -93,6 +94,30 @@ type ActionView struct {
 	Slash    string
 }
 
+var (
+	ErrPageUnknown     = errors.New("extension page unknown")
+	ErrPageUnavailable = errors.New("extension page unavailable")
+)
+
+// PageDecl is a workbench page a plugin declared in its manifest. It is a
+// catalog entry, not a session surface: a page appears only after the user
+// opens it.
+type PageDecl struct {
+	ID    string
+	Title string
+	Entry string
+	Icon  string
+}
+
+// PageView is one declared page addressed by its owning plugin.
+type PageView struct {
+	PluginID  string
+	SurfaceID string
+	Title     string
+	Entry     string
+	Icon      string
+}
+
 // Hub is the per-generation host UI hub. It is constructed at build time,
 // bound to the build's session ID and snapshot generation, and retired with
 // its controller; BindGeneration re-binds it across a reload. The mutex makes
@@ -111,6 +136,8 @@ type Hub struct {
 	crashed    map[string]bool
 	surfaces   map[string]surfaceRecord
 	actions    map[string]map[string]protocol.UIActionDecl
+	pages      map[string]map[string]PageDecl
+	opened     map[string]bool
 }
 
 // New builds a Hub bound to one session ID and generation.
@@ -132,6 +159,8 @@ func New(opts Options) *Hub {
 		crashed:    map[string]bool{},
 		surfaces:   map[string]surfaceRecord{},
 		actions:    map[string]map[string]protocol.UIActionDecl{},
+		pages:      map[string]map[string]PageDecl{},
+		opened:     map[string]bool{},
 	}
 }
 
@@ -157,6 +186,7 @@ func (h *Hub) BindGeneration(sessionID string, gen uint64) {
 	defer h.mu.Unlock()
 	if h.sessionID != strings.TrimSpace(sessionID) {
 		h.surfaces = map[string]surfaceRecord{}
+		h.opened = map[string]bool{}
 	} else if h.generation != gen {
 		h.expireSurfacesLocked("")
 	}
@@ -374,6 +404,120 @@ func (h *Hub) Actions() []ActionView {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Slash < out[j].Slash })
 	return out
+}
+
+// DeclarePages records the workbench pages one plugin's manifest declares,
+// replacing any previously declared set for that plugin. A page with no id or
+// entry cannot be opened and is refused, since the declaration stands in for
+// a publication nobody can correct.
+func (h *Hub) DeclarePages(pluginID string, pages []PageDecl) error {
+	pluginID = strings.TrimSpace(pluginID)
+	if pluginID == "" {
+		return errors.New("uihub: plugin id is required")
+	}
+	for _, page := range pages {
+		if strings.TrimSpace(page.ID) == "" || strings.TrimSpace(page.Entry) == "" {
+			return fmt.Errorf("uihub: extension %s declared page %q without an id and an entry", pluginID, page.ID)
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	decls := make(map[string]PageDecl, len(pages))
+	for _, page := range pages {
+		decls[page.ID] = PageDecl{ID: page.ID, Title: secrets.RedactCredentials(page.Title), Entry: page.Entry, Icon: page.Icon}
+	}
+	h.pages[pluginID] = decls
+	for key := range h.opened {
+		plugin, id, ok := splitPageKey(key)
+		if !ok || plugin != pluginID {
+			continue
+		}
+		if _, declared := decls[id]; !declared {
+			delete(h.opened, key)
+		}
+	}
+	return nil
+}
+
+// RetainPages drops the declared pages of every plugin not named in keep: a
+// plugin without a sidecar in the current generation has no pages to show.
+func (h *Hub) RetainPages(keep []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for plugin := range h.pages {
+		if !slices.Contains(keep, plugin) {
+			delete(h.pages, plugin)
+			for key := range h.opened {
+				if owner, _, ok := splitPageKey(key); ok && owner == plugin {
+					delete(h.opened, key)
+				}
+			}
+		}
+	}
+}
+
+// Pages returns the declared workbench pages a user may open, ordered by
+// plugin and surface. It is a catalog: opening a page is a separate act.
+func (h *Hub) Pages() []PageView {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]PageView, 0, len(h.pages))
+	for plugin, decls := range h.pages {
+		for id, decl := range decls {
+			out = append(out, PageView{PluginID: plugin, SurfaceID: id, Title: decl.Title, Entry: decl.Entry, Icon: decl.Icon})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].PluginID != out[j].PluginID {
+			return out[i].PluginID < out[j].PluginID
+		}
+		return out[i].SurfaceID < out[j].SurfaceID
+	})
+	return out
+}
+
+// OpenPage puts one declared workbench page into the current conversation.
+// The host owns the open record: an extension generation change cannot take it
+// away, and leaving the conversation drops it with the other live surfaces.
+// A crashed sidecar does not close the door: the page still renders, and its
+// broker calls report the interruption themselves.
+func (h *Hub) OpenPage(pluginID, surfaceID, sessionID string) error {
+	pluginID, surfaceID = strings.TrimSpace(pluginID), strings.TrimSpace(surfaceID)
+	h.mu.Lock()
+	if want := strings.TrimSpace(sessionID); want != "" && want != h.sessionID {
+		h.mu.Unlock()
+		return ErrPageUnavailable
+	}
+	page, declared := h.pages[pluginID][surfaceID]
+	if !declared {
+		h.mu.Unlock()
+		return ErrPageUnknown
+	}
+	h.opened[pluginID+"\x00"+surfaceID] = true
+	payload := h.declaredPageLocked(pluginID, page)
+	h.mu.Unlock()
+	h.emitEvent(event.Event{Kind: event.ExtensionSurface, Extension: &payload})
+	return nil
+}
+
+// ClosePage removes the open record and any live publication for that page,
+// so replay does not bring back a tab the user just closed.
+func (h *Hub) ClosePage(pluginID, surfaceID, sessionID string) error {
+	pluginID, surfaceID = strings.TrimSpace(pluginID), strings.TrimSpace(surfaceID)
+	if strings.TrimSpace(sessionID) != "" && strings.TrimSpace(sessionID) != h.SessionID() {
+		return ErrPageUnavailable
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	key := pluginID + "\x00" + surfaceID
+	delete(h.opened, key)
+	delete(h.surfaces, key)
+	return nil
+}
+
+func splitPageKey(key string) (plugin, surface string, ok bool) {
+	plugin, surface, ok = strings.Cut(key, "\x00")
+	return plugin, surface, ok
 }
 
 // InvokeAction routes one /<plugin>:<action> invocation to the owning sidecar

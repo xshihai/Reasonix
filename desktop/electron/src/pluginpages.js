@@ -1,9 +1,11 @@
 "use strict";
 const fs = require("node:fs/promises");
+const { existsSync } = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const { WebContentsView, protocol } = require("electron");
+const { WebContentsView, protocol, session } = require("electron");
 const { PLUGIN_SCHEME, PAGE_CSP, pluginRoot, pluginOrigin, resolveEntry } = require("./pluginpagepath");
+const { runtimeBase } = require("./runtimebase");
 
 // A plugin page is a whole document, not a card: it gets its own process, its
 // own session partition, and its own origin. The host never hands it a token
@@ -19,17 +21,24 @@ function registerPluginScheme() {
   ]);
 }
 
-// pluginHome is where installed plugins live. An explicit REASONIX_HOME wins so
-// a second install and a test both point at their own tree.
+// pluginHome is where installed plugins live. It follows the kernel's own home
+// resolution: an explicit REASONIX_HOME wins, Windows reads the roaming profile,
+// and other systems keep the dotfile directory.
 function pluginHome() {
   const fromEnv = (process.env.REASONIX_HOME || "").trim();
-  return fromEnv || path.join(os.homedir(), ".reasonix");
+  if (fromEnv) return fromEnv;
+  if (process.platform === "win32") {
+    const appData = (process.env.APPDATA || "").trim();
+    if (appData) return path.join(appData, "reasonix");
+    return path.join(os.homedir(), "AppData", "Roaming", "reasonix");
+  }
+  return path.join(os.homedir(), ".reasonix");
 }
 
 function installPluginPages({ ipcMain, fromWindow, rpc }) {
   protocol.handle(PLUGIN_SCHEME, (request) => servePage(request));
   const pages = new PluginPages({ fromWindow, rpc });
-  ipcMain.handle("plugin-page:open", (event, plugin, entry) => pages.open(fromWindow(event), plugin, entry));
+  ipcMain.handle("plugin-page:open", (event, plugin, entry, runtime) => pages.open(fromWindow(event), plugin, entry, runtime));
   ipcMain.handle("plugin-page:show", (event, id, rect) => pages.show(fromWindow(event), id, rect));
   ipcMain.handle("plugin-page:hide", (event, id) => pages.hide(fromWindow(event), id));
   ipcMain.handle("plugin-page:close", (event, id) => pages.close(id));
@@ -79,8 +88,27 @@ class PluginPages {
     this.seq = 0;
   }
 
-  open(win, plugin, entry) {
+  // open starts a page for one pane. runtime is that pane's runtime base, and
+  // every call the page makes is addressed to it: a pane is never the only
+  // one in the window, and a call that went to the hub's default runtime
+  // would answer from, and send to, another pane's conversation.
+  open(win, plugin, entry, runtime = "") {
     if (!win || win.isDestroyed()) return "";
+    const origin = pluginOrigin(plugin);
+    const target = `${origin}/${String(entry || "index.html").replace(/^\/+/, "")}`;
+    let resolved;
+    try {
+      resolved = resolveEntry(pluginRoot(pluginHome(), plugin), plugin, target);
+    } catch {
+      return "";
+    }
+    // A view over a page the host cannot read is a white rectangle with no way
+    // to say why. Answer no handle so the pane can show its own error.
+    if (resolved.status !== 200 || !existsSync(resolved.path)) return "";
+    // protocol.handle on the default session does not serve a WebContentsView
+    // in its own partition; the handler must live on that partition's session.
+    const pageSession = session.fromPartition(PARTITION_PREFIX + plugin);
+    if (!pageSession.protocol.isProtocolHandled(PLUGIN_SCHEME)) pageSession.protocol.handle(PLUGIN_SCHEME, servePage);
     const id = `plugin-page-${++this.seq}`;
     const view = new WebContentsView({
       webPreferences: {
@@ -96,11 +124,17 @@ class PluginPages {
         backgroundThrottling: false,
       },
     });
-    const page = { id, plugin, view, win, visible: false };
+    const page = { id, plugin, view, win, visible: false, runtime: runtimeBase(runtime) };
     this.pages.set(id, page);
     const contents = view.webContents;
     this.byContents.set(contents.id, page);
-    const origin = pluginOrigin(plugin);
+    const report = (error) => {
+      if (this.pages.has(id) && !win.isDestroyed()) win.webContents.send("plugin-page:load-state", { id, error });
+    };
+    contents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
+      if (isMainFrame) report(description || String(code) || "页面加载失败");
+    });
+    contents.on("did-finish-load", () => report(""));
     // A page may move within its own origin and its own hash, nothing else: an
     // external link opens in the system browser only after the user asks.
     const own = (to) => typeof to === "string" && (to === origin || to.startsWith(origin + "/"));
@@ -121,7 +155,9 @@ class PluginPages {
     });
     win.contentView.addChildView(view);
     view.setVisible(false);
-    contents.loadURL(`${origin}/${String(entry || "index.html").replace(/^\/+/, "")}`).catch(() => {});
+    contents.loadURL(target).catch((err) => {
+      report(err && err.message ? err.message : "页面加载失败");
+    });
     return id;
   }
 
@@ -159,14 +195,15 @@ class PluginPages {
     return true;
   }
 
-  // call answers one page's broker call. A sender the host did not create has
-  // no plugin, and therefore no runtime to reach.
+  // call answers one page's broker call, addressed to the runtime of the pane
+  // that opened it. A sender the host did not create has no plugin, and
+  // therefore no runtime to reach.
   async call(contentsId, method, args) {
     const page = this.byContents.get(contentsId);
     if (!page) throw new Error("this page is not served by the host");
     const name = String(method || "").trim();
     if (!name) throw new Error("a call needs a method");
-    return this.rpc(page.plugin, name, args ?? null);
+    return this.rpc(page.plugin, name, args ?? null, page.runtime);
   }
 
   // closeAll runs when the window goes away or the app quits: a page must not
@@ -176,4 +213,4 @@ class PluginPages {
   }
 }
 
-module.exports = { registerPluginScheme, installPluginPages, servePage, PluginPages, pluginHome };
+module.exports = { registerPluginScheme, installPluginPages, servePage, PluginPages, pluginHome, runtimeBase };

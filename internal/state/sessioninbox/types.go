@@ -26,6 +26,11 @@ const (
 	IntentSteer    InboxIntent = "steer"
 )
 
+// WorkflowPlan names a queued item that must run the plan workflow whatever the
+// session has set. It is a string, not a planmode value: a queued item outlives
+// the enum numbering that produced it, and the state layer stays a leaf.
+const WorkflowPlan = "plan"
+
 // PromptOrigin says who authored an item. The zero value is the user, so an
 // item written before this field existed reads as what it was; only a
 // host-authored item spends a byte saying so.
@@ -171,6 +176,10 @@ type PromptEnvelope struct {
 	Idempotency     string            `json:"idempotencyKey,omitempty"`
 	Source          string            `json:"source,omitempty"`
 	Extra           map[string]string `json:"extra,omitempty"`
+	// WorkflowMode names the planmode intent the item must run under, whatever
+	// the session has set. A string, not the Phase value: a queued item outlives
+	// the enum numbering that produced it.
+	WorkflowMode string `json:"workflowMode,omitempty"`
 	// Via is the paired device the item was queued from; nil is the window.
 	// Kept with the item, because the turn it becomes runs long after the
 	// request that queued it is gone.

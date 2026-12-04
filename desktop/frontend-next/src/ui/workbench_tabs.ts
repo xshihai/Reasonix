@@ -8,7 +8,7 @@ export type Surface =
   | { kind: "agent"; ref: string; name: string }
   | { kind: "job"; id: string; name: string }
   | { kind: "terminal"; id: string; name: string; busy: boolean }
-  | { kind: "extension"; pluginId: string; surfaceId: string; title: string; entry: string }
+  | { kind: "extension"; pluginId: string; surfaceId: string; title: string; entry: string; icon?: string }
   | { kind: "changes" };
 export function keyOf(s: Surface) {
   if (s.kind === "changes") return "changes:";

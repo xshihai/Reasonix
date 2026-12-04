@@ -110,11 +110,14 @@ export interface HostPort {
   showBrowserView(target: string, rect: ViewRect): void;
   hideBrowserView(): void;
   /** A plugin page is its own view with its own session partition: open returns
-   *  a handle, show places that handle at a rect, close ends the process. */
-  openPluginPage(plugin: string, entry: string): Promise<string>;
+   *  a handle, show places that handle at a rect, close ends the process. The
+   *  page is opened for the pane at runtime, so its calls reach that pane. */
+  openPluginPage(plugin: string, entry: string, runtime?: string): Promise<string>;
   showPluginPage(id: string, rect: ViewRect): void;
   hidePluginPage(id: string): void;
   closePluginPage(id: string): void;
+  /** Why a plugin page did not load, or "" once it loads. */
+  onPluginPageLoadState(listener: (state: PluginPageLoadState) => void): () => void;
   /** Put the page on screen away the way hideBrowserView does, answering with
    *  a picture of what it showed at that moment, or "" when none was taken. */
   freezeBrowserView(): Promise<string>;
@@ -134,6 +137,26 @@ export interface HostPort {
   /** Arm the page's picker and wait for the element pointed at, or for why none was. */
   pickBrowserElement(target: string, labels: BrowserPickLabels): Promise<BrowserPick>;
   cancelBrowserPick(target: string): void;
+  /** Whether this shell can silence one of the agent's pages. */
+  mutesBrowserTabs(): boolean;
+  /** Silence the page or let it sound again; answers with whether it is muted now. */
+  muteBrowserView(target: string, muted: boolean): Promise<boolean>;
+  /** Whether this shell can open a page's developer tools. */
+  opensBrowserDevTools(): boolean;
+  /** Open or close the page's developer tools; with no preference, toggle them. */
+  openBrowserDevTools(target: string, open?: boolean): Promise<boolean>;
+  /** The page's sound and tools as the shell reads them now, or null for no such page. */
+  browserPageState(target: string): Promise<BrowserPageState | null>;
+  /** A page that started or stopped sounding, was muted, or whose tools opened or closed. */
+  onBrowserPageState(listener: (state: BrowserPageState) => void): () => void;
+}
+
+/** What the shell shows of one of the agent's pages beyond its address. */
+export interface BrowserPageState {
+  targetId: string;
+  muted: boolean;
+  audible: boolean;
+  devTools: boolean;
 }
 
 /** Why the shell will not load a typed address: a scheme it never opens, or a
@@ -170,6 +193,11 @@ export interface BrowserCertificate {
 export interface BrowserLoadState {
   targetId: string;
   failure: BrowserLoadFailure | null;
+}
+
+export interface PluginPageLoadState {
+  id: string;
+  error: string;
 }
 
 export interface BrowserLogin {
@@ -237,10 +265,11 @@ interface ElectronBridge {
   openWorkspace?(root: string): Promise<Refusal | null>;
   showBrowserView?(target: string, rect: ViewRect): Promise<void>;
   hideBrowserView?(): Promise<void>;
-  openPluginPage?(plugin: string, entry: string): Promise<string>;
+  openPluginPage?(plugin: string, entry: string, runtime?: string): Promise<string>;
   showPluginPage?(id: string, rect: ViewRect): Promise<boolean>;
   hidePluginPage?(id: string): Promise<boolean>;
   closePluginPage?(id: string): Promise<boolean>;
+  onPluginPageLoadState?(listener: (state: PluginPageLoadState) => void): () => void;
   freezeBrowserView?(): Promise<string>;
   controlBrowserView?(target: string, action: string): Promise<void>;
   navigateBrowserView?(target: string, address: string): Promise<BrowserRefusal>;
@@ -250,6 +279,10 @@ interface ElectronBridge {
   trustBrowserCertificate?(target: string): Promise<boolean>;
   pickBrowserElement?(target: string, labels: BrowserPickLabels): Promise<BrowserPick>;
   cancelBrowserPick?(target: string): Promise<boolean>;
+  muteBrowserView?(target: string, muted: boolean): Promise<boolean>;
+  openBrowserDevTools?(target: string, open: boolean | null): Promise<boolean>;
+  browserPageState?(target: string): Promise<BrowserPageState | null>;
+  onBrowserPageState?(listener: (state: BrowserPageState) => void): () => void;
 }
 
 const bridge = () => (window as unknown as { reasonixHost?: ElectronBridge }).reasonixHost;
@@ -363,8 +396,8 @@ class ElectronHost implements HostPort {
   }
   // A plugin page answers with a handle because the page outlives a layout pass:
   // the workbench opens it once and places it again on every resize.
-  async openPluginPage(plugin: string, entry: string) {
-    return (await this.api.openPluginPage?.(plugin, entry)) ?? "";
+  async openPluginPage(plugin: string, entry: string, runtime = "") {
+    return (await this.api.openPluginPage?.(plugin, entry, runtime)) ?? "";
   }
   showPluginPage(id: string, rect: ViewRect) {
     void this.api.showPluginPage?.(id, rect);
@@ -389,6 +422,9 @@ class ElectronHost implements HostPort {
   navigateBrowserView(target: string, address: string) {
     return this.api.navigateBrowserView?.(target, address) ?? Promise.resolve<BrowserRefusal>("scheme");
   }
+  onPluginPageLoadState(listener: (state: PluginPageLoadState) => void) {
+    return this.api.onPluginPageLoadState?.(listener) ?? (() => {});
+  }
   onBrowserLoadState(listener: (state: BrowserLoadState) => void) {
     return this.api.onBrowserLoadState?.(listener) ?? (() => {});
   }
@@ -410,6 +446,24 @@ class ElectronHost implements HostPort {
   }
   cancelBrowserPick(target: string) {
     void this.api.cancelBrowserPick?.(target);
+  }
+  mutesBrowserTabs() {
+    return typeof this.api.muteBrowserView === "function";
+  }
+  muteBrowserView(target: string, muted: boolean) {
+    return this.api.muteBrowserView?.(target, muted) ?? Promise.resolve(false);
+  }
+  opensBrowserDevTools() {
+    return typeof this.api.openBrowserDevTools === "function";
+  }
+  openBrowserDevTools(target: string, open?: boolean) {
+    return this.api.openBrowserDevTools?.(target, typeof open === "boolean" ? open : null) ?? Promise.resolve(false);
+  }
+  browserPageState(target: string) {
+    return this.api.browserPageState?.(target) ?? Promise.resolve(null);
+  }
+  onBrowserPageState(listener: (state: BrowserPageState) => void) {
+    return this.api.onBrowserPageState?.(listener) ?? (() => {});
   }
 }
 
@@ -505,6 +559,9 @@ class BrowserHost implements HostPort {
   navigateBrowserView() {
     return Promise.resolve<BrowserRefusal>("scheme");
   }
+  onPluginPageLoadState() {
+    return () => {};
+  }
   onBrowserLoadState() {
     return () => {};
   }
@@ -522,6 +579,24 @@ class BrowserHost implements HostPort {
     return Promise.resolve({ cancelled: true, reason: "gone" });
   }
   cancelBrowserPick() {}
+  mutesBrowserTabs() {
+    return false;
+  }
+  muteBrowserView(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+  opensBrowserDevTools() {
+    return false;
+  }
+  openBrowserDevTools(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+  browserPageState(): Promise<BrowserPageState | null> {
+    return Promise.resolve(null);
+  }
+  onBrowserPageState() {
+    return () => {};
+  }
 }
 
 function pick(): HostPort {

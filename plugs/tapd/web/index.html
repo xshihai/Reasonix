@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TAPD</title>
+  <link rel="stylesheet" href="./page.css" />
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <h1>TAPD</h1>
+      <p class="meta" id="meta">正在载入…</p>
+    </div>
+    <div class="tools">
+      <input id="filter" type="search" placeholder="按标题或摘要筛选" autocomplete="off" />
+      <select id="status" aria-label="状态"><option value="">全部状态</option></select>
+      <button id="reload" type="button">刷新</button>
+    </div>
+  </header>
+
+  <p class="notice" id="notice" hidden></p>
+
+  <main class="list" id="list" aria-live="polite"></main>
+
+  <dialog id="detail">
+    <article class="story-detail">
+      <header>
+        <h2 id="detail-title"></h2>
+        <button id="detail-close" type="button" aria-label="关闭">关闭</button>
+      </header>
+      <p class="story-meta" id="detail-meta"></p>
+      <p class="story-body" id="detail-body"></p>
+      <footer>
+        <button id="detail-plan-send" type="button">用 Plan 模式发送</button>
+        <button id="detail-send" type="button" class="primary">发给当前会话</button>
+      </footer>
+    </article>
+  </dialog>
+
+  <script src="./page.js"></script>
+</body>
+</html>

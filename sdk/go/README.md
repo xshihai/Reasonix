@@ -65,6 +65,9 @@ Everything else is optional and declared through `Options`:
 - `Provider` for extension-hosted model providers;
 - `UI` callbacks plus the `HostUI` client for structured surfaces (status,
   cards, forms, notifications and blocking prompts — never HTML/JS);
+- `HostSession.SubmitPrompt` to queue a prompt into the conversation the runtime was
+  started for, for a runtime that declares `session.submit`; it takes the context of a
+  callback the SDK passed you and reports the host's refusal as its reason;
 - `ReadContentRef`/`ResolveExternalized` for large externalized payloads;
 - `Shutdown`, run when the host asks the process to stop.
 

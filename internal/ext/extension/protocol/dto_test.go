@@ -174,7 +174,7 @@ var methodFixtures = map[Method]struct {
 		result: SessionReadResult{Messages: []SessionMessage{{Role: "user", Text: "hi"}}, Omitted: 3},
 	},
 	MethodHostPromptSubmit: {
-		params: PromptSubmitParams{Text: "run the tests"},
+		params: PromptSubmitParams{Text: "run the tests", Mode: SubmitPlanMode},
 		result: PromptSubmitResult{Queued: false, Refused: PromptSubmitRefusedPerTurn},
 	},
 }
