@@ -7,10 +7,17 @@ export function foldExtension(s: SessionState, ext: ExtensionSurface): SessionSt
   const same = (p: ExtensionSurface) => p.pluginId === ext.pluginId && p.surfaceId === ext.surfaceId;
   if (ext.code) {
     const at = s.items.findIndex(i => i.t === "extension" && same(i.ext));
-    const items = s.items.slice();
-    const item = { t: "extension" as const, id: at < 0 ? nextId() : items[at].id, ext };
-    if (at < 0) items.push(item);
-    else items[at] = item;
+    // A workbench page never enters the transcript, so its expiry must not mint
+    // one: an expired card at the tail pushes a streaming answer out of the
+    // live render lane. A page retires from its bucket alone. A rail view or
+    // card that was drawn in the transcript still has to turn into its notice.
+    const mint = !(at < 0 && ext.kind === "view" && isWorkbench(ext));
+    const items = mint ? s.items.slice() : s.items;
+    if (mint) {
+      const item = { t: "extension" as const, id: at < 0 ? nextId() : items[at].id, ext };
+      if (at < 0) items.push(item);
+      else items[at] = item;
+    }
     return {
       ...s, items,
       panels: s.panels.filter(p => !same(p)),
