@@ -14,7 +14,7 @@ func TestErrorTableCoversRequiredReasons(t *testing.T) {
 		ErrShutdownTimeout, ErrStreamGap, ErrStreamCancelled,
 		ErrProviderFailed, ErrProviderInterrupted, ErrInterceptTimeout,
 		ErrDependencyUnsatisfied, ErrDependencyCycle, ErrSchemaMismatch,
-		ErrActivationFailed, ErrStaleGeneration, ErrCleanupFailed, ErrInternal,
+		ErrActivationFailed, ErrStaleGeneration, ErrCleanupFailed, ErrInternal, ErrRPCUpstream,
 	}
 	if len(frozenErrorSpecs) != len(required) {
 		t.Fatalf("frozen error table has %d entries, want %d", len(frozenErrorSpecs), len(required))

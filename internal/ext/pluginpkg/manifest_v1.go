@@ -387,7 +387,11 @@ var runtimeNamedSlots = map[string]bool{
 
 // secrets is a storage right, not a data path: it lets the runtime ask the host
 // to hold a per-user credential that a page never sees.
-var runtimeCapabilities = []string{"interceptors", "strategies", "providers", "ui", "tools", "secrets", "session.read", "session.submit"}
+// CapabilitySecretsLive lets a runtime read the host's secret file at call
+// time, so a page save takes effect without relaunching the process.
+const CapabilitySecretsLive = "secrets.live"
+
+var runtimeCapabilities = []string{"interceptors", "strategies", "providers", "ui", "tools", "secrets", CapabilitySecretsLive, "session.read", "session.submit"}
 
 var runtimeToolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,48}$`)
 

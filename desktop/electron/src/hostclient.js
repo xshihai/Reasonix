@@ -55,19 +55,25 @@ class StudioHost {
     } catch (err) {
       throw new Error(`the kernel is unreachable: ${err.message}`);
     }
-    let body = null;
-    try {
-      body = res.body ? JSON.parse(res.body) : null;
-    } catch {
-      body = null;
-    }
-    if (res.status < 200 || res.status >= 300) {
-      throw new Error((body && (body.message || body.code)) || `call refused (${res.status})`);
-    }
+    const body = parseJSON(res.body);
+    if (res.status < 200 || res.status >= 300) throw refusalError(res.status, res.body, body);
     return body && Object.prototype.hasOwnProperty.call(body, "result") ? body.result : null;
   }
 
-  request(method, path, body) {
+  async pluginSecrets(plugin, operation, values, runtime = "") {
+    try {
+      if (operation !== "status" && operation !== "save") throw new Error();
+      const res = await this.request(operation === "save" ? "POST" : "GET",
+        `${runtimeBase(runtime)}/plugins/${encodeURIComponent(plugin)}/secrets`,
+        operation === "save" ? { values } : undefined, 120000);
+      if (res.status < 200 || res.status >= 300) throw new Error();
+      const body = JSON.parse(res.body);
+      if (!Array.isArray(body.keys) || !body.keys.every(k => typeof k === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(k))) throw new Error();
+      return { keys: body.keys, restartRequired: body.restartRequired === true };
+    } catch { throw new Error("无法读取或保存插件配置，请检查宿主版本与插件权限"); }
+  }
+
+  request(method, path, body, timeout = TIMEOUT_MS) {
     return new Promise((resolve, reject) => {
       const url = new URL(path, this.origin);
       const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
@@ -81,7 +87,7 @@ class StudioHost {
         headers["content-length"] = payload.length;
       }
       const req = http.request(
-        { hostname: url.hostname, port: url.port, path: url.pathname + url.search, method, headers, timeout: TIMEOUT_MS },
+        { hostname: url.hostname, port: url.port, path: url.pathname + url.search, method, headers, timeout },
         (res) => {
           let text = "";
           res.setEncoding("utf8");
@@ -95,6 +101,29 @@ class StudioHost {
       req.end();
     });
   }
+}
+
+// parseJSON answers the parsed body, or null when the body is absent or is not
+// JSON. The kernel always sends JSON now, but a proxy or a half-open kernel can
+// answer with plain prose, and dropping it is how a page lost the one sentence
+// that said what went wrong.
+function parseJSON(body) {
+  if (!body) return null;
+  try {
+    return JSON.parse(body);
+  } catch {
+    return null;
+  }
+}
+
+// refusalError turns a non-2xx broker answer into the error a page shows. It
+// prefers the kernel's structured Reason — the code first, so the page can
+// branch, then its redacted message — and falls back to the raw body when the
+// answer was not JSON, because an unparsed sentence still beats a bare status.
+function refusalError(status, rawBody, body) {
+  const detail = body ? body.error || body.message || body.code : "";
+  const text = String(rawBody || "").trim();
+  return new Error(detail || text || `call refused (${status})`);
 }
 
 module.exports = { StudioHost, TOKEN_COOKIE };

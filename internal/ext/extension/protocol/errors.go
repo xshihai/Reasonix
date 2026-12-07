@@ -37,6 +37,12 @@ const (
 	ErrStaleGeneration       ErrorReason = "stale_generation"
 	ErrCleanupFailed         ErrorReason = "cleanup_failed"
 	ErrInternal              ErrorReason = "internal"
+	// ErrRPCUpstream is a runtime's own refusal for one broker call: the page
+	// named a method the runtime serves, and the runtime's handler failed it
+	// upstream (missing credentials, a refused API, an argument it rejects).
+	// Its message is the extension's own words, which the host redacts before
+	// the page reads them; that is why it is not folded into ErrInternal.
+	ErrRPCUpstream ErrorReason = "rpc.upstream"
 )
 
 type errorSpec struct {
@@ -69,6 +75,7 @@ var frozenErrorSpecs = map[ErrorReason]errorSpec{
 	ErrStaleGeneration:       {DomainErrorCode, "The message belongs to a superseded runtime generation.", false},
 	ErrCleanupFailed:         {DomainErrorCode, "Component cleanup failed while disposing scoped effects.", true},
 	ErrInternal:              {rpcwire.ErrInternal, "An internal extension protocol error occurred.", true},
+	ErrRPCUpstream:           {DomainErrorCode, "The extension runtime refused the call.", false},
 }
 
 // ProtocolErrorData is the structured JSON-RPC error data for extension

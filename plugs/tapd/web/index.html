@@ -1,43 +1,23 @@
 <!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>TAPD</title>
-  <link rel="stylesheet" href="./page.css" />
-</head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TAPD 我的工作</title><link rel="stylesheet" href="./page.css"></head>
 <body>
-  <header class="bar">
-    <div class="brand">
-      <h1>TAPD</h1>
-      <p class="meta" id="meta">正在载入…</p>
-    </div>
-    <div class="tools">
-      <input id="filter" type="search" placeholder="按标题或摘要筛选" autocomplete="off" />
-      <select id="status" aria-label="状态"><option value="">全部状态</option></select>
-      <button id="reload" type="button">刷新</button>
-    </div>
-  </header>
-
-  <p class="notice" id="notice" hidden></p>
-
-  <main class="list" id="list" aria-live="polite"></main>
-
-  <dialog id="detail">
-    <article class="story-detail">
-      <header>
-        <h2 id="detail-title"></h2>
-        <button id="detail-close" type="button" aria-label="关闭">关闭</button>
-      </header>
-      <p class="story-meta" id="detail-meta"></p>
-      <p class="story-body" id="detail-body"></p>
-      <footer>
-        <button id="detail-plan-send" type="button">用 Plan 模式发送</button>
-        <button id="detail-send" type="button" class="primary">发给当前会话</button>
-      </footer>
-    </article>
-  </dialog>
-
-  <script src="./page.js"></script>
-</body>
-</html>
+<div id="loading" class="loading-overlay" role="status" aria-live="polite" hidden><div class="loading-card"><span class="spinner" aria-hidden="true"></span><span>正在加载…</span></div></div>
+<header class="bar"><div class="brand"><h1>我的工作</h1><p id="meta" class="meta">正在加载…</p></div><div class="tools"><button id="reload" type="button">刷新</button><button id="help" type="button">设置</button></div></header>
+<div class="filters">
+<label>项目<select id="project"><option value="">全部项目</option></select></label>
+<div class="filter-field"><span>状态</span><div id="status-filter" class="multiselect"><button id="status-toggle" type="button" aria-expanded="false">全部状态</button><div id="status-menu" class="multiselect-menu" hidden></div></div></div>
+<label>优先级<select id="priority-filter"><option value="">全部优先级</option></select></label>
+<button id="project-reload" type="button">刷新项目</button>
+</div>
+<p id="notice" class="notice" hidden></p>
+<dialog id="config">
+<form id="config-form" method="dialog" autocomplete="off">
+<h2>TAPD 设置</h2>
+<p>在 TAPD「我的设置 → 个人访问令牌」创建令牌。凭据由 Reasonix 保存，不会回显；留空表示保留原值。</p>
+<label>个人访问令牌<input id="token" type="password" maxlength="8192" autocomplete="new-password"><span id="token-state"></span></label>
+<p id="config-status" role="status" aria-live="polite"></p>
+<div class="dialog-actions"><button id="config-close" type="button">关闭</button><button id="config-save" type="submit" class="primary">保存令牌</button></div>
+</form></dialog>
+<main><section id="list-view"><div id="list" class="list" aria-live="polite"></div><nav class="story-foot"><button id="prev" type="button">上一页</button><span id="page"></span><button id="next" type="button">下一页</button></nav></section>
+<section id="detail" class="story-detail" hidden><header><div class="detail-heading"><h2 id="detail-title"></h2><span id="detail-badges" class="detail-badges"></span></div><button id="back" type="button" class="detail-close" aria-label="关闭详情"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></header><p id="detail-meta" class="story-meta"></p><div id="detail-body" class="story-body"></div><section id="detail-attachments" class="attachments" hidden><h3>附件</h3><div id="attachment-list" class="attachment-list"></div></section><footer><button id="plan-send" type="button">用 Plan 模式发送</button><button id="send" class="primary" type="button">发给当前会话</button></footer></section></main>
+<script src="./page.js"></script></body></html>

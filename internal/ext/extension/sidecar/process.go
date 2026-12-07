@@ -193,6 +193,8 @@ func runtimeEnv(rt *pluginpkg.RuntimeSpec, pkg pluginpkg.Package, installed plug
 // secretsHome is where the host keeps per-user plugin keys. It is installed
 // once at boot, like the package source, because the launcher holds no config
 // of its own and must stay callable from a bare StartClient.
+const secretsFileEnv = "REASONIX_PLUGIN_SECRETS_FILE"
+
 var secretsHome atomic.Pointer[string]
 
 // SetSecretsHome tells the launcher where per-user plugin keys live. An empty
@@ -223,7 +225,11 @@ func secretEnv(name string, rt *pluginpkg.RuntimeSpec) []string {
 		slog.Warn("sidecar: plugin secrets could not be read", "plugin", name, "err", err)
 		return nil
 	}
-	return values.Env()
+	env := values.Env()
+	if slices.Contains(rt.Capabilities, pluginpkg.CapabilitySecretsLive) {
+		env = append(env, secretsFileEnv+"="+pluginpkg.SecretsPath(*home, name))
+	}
+	return env
 }
 
 // startProcess spawns the sidecar process. It never goes through a shell:

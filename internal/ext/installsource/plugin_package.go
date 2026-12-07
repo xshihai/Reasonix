@@ -523,6 +523,10 @@ func (t *Tool) applyInstallPluginPackage(ctx context.Context, req request, act *
 		return publishErr
 	}
 	discardCopy = nil
+	// The new root is published; reclaim the tree it replaced and any older
+	// sibling copies so repeated updates do not accumulate on disk. Failures
+	// are best-effort — a copy held open by a process is retried next time.
+	reclaimSupersededPluginCopies(t.reasonixHome, pluginpkg.PluginsDir(t.reasonixHome), act.Name)
 	act.Target = target
 	act.ManifestKind = pkg.ManifestKind
 	act.Version = pkg.Manifest.Version
@@ -754,14 +758,23 @@ func (t *Tool) applyRemovePluginPackage(_ request, act *action) error {
 	if filepath.IsAbs(installed.Root) {
 		return removePluginSymlink(pluginpkg.InstallRoot(t.reasonixHome, installed.Name), root)
 	}
-	pluginsDir := pluginpkg.PluginsDir(t.reasonixHome)
-	if rel, err := filepath.Rel(pluginsDir, root); err == nil && rel != "." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && rel != ".." {
-		if err := os.RemoveAll(root); err != nil {
-			return err
-		}
-	}
-	removeSupersededPluginCopies(t.reasonixHome, pluginsDir, installed.Name)
+	// Removal is best-effort here: on Windows the plugin's runtime executable may
+	// still be running and holding its bin/ file, so the tree cannot be removed
+	// until the host rebuilds and stops that process. The serve layer retries
+	// after reload; whatever survives is retried on the next operation.
+	CleanupPluginDirs(t.reasonixHome, installed.Name)
 	return nil
+}
+
+// CleanupPluginDirs removes every on-disk copy of a plugin that is no longer
+// registered. It is safe to call repeatedly: the registry no longer points at
+// any of these directories, so none is protected as "in use". Failures are
+// ignored — a tree held open by a process is retried on the next call.
+func CleanupPluginDirs(reasonixHome, name string) {
+	pluginsDir := pluginpkg.PluginsDir(reasonixHome)
+	for _, path := range supersededPluginCopies(reasonixHome, pluginsDir, name) {
+		_ = os.RemoveAll(path)
+	}
 }
 
 func removePluginSymlink(target, source string) error {

@@ -5,7 +5,7 @@
 - Protocol ID: `reasonix.extension.v2`
 - Protocol major: `2`
 - Schema: `internal/ext/extension/protocol/schema.generated.json`
-- Schema hash: `sha256:4ff297ee28200e4bc247ebac1c49de36700158a740eaf2b4eb48deeca365be90`
+- Schema hash: `sha256:d1a504ca6ce16b9781b8e28e4bafbe22be78b768a6aadb81df6100a4369835df`
 
 Within major v2 only optional fields, new enum values, and new methods may
 be added; existing required fields, directions, limits, error reasons, and
@@ -85,6 +85,7 @@ these frozen hook points:
 | `protocol_error` | -32600 | false | The extension protocol frame or envelope is invalid. |
 | `provider_failed` | -32000 | true | The extension provider stream failed. |
 | `provider_interrupted` | -32000 | true | The extension provider stream was interrupted. |
+| `rpc.upstream` | -32000 | false | The extension runtime refused the call. |
 | `schema_mismatch` | -32000 | false | A capability schema hash does not match the expected pin. |
 | `shutdown_timeout` | -32000 | true | The extension did not shut down within the requested timeout. |
 | `stale_generation` | -32000 | false | The message belongs to a superseded runtime generation. |

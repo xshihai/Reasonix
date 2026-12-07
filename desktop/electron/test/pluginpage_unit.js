@@ -30,6 +30,8 @@ assert.equal(resolveEntry(root, "pm-tapd", "not a url").status, 400);
 assert.ok(PAGE_CSP.includes("script-src 'self'"), "remote scripts stay refused");
 assert.ok(PAGE_CSP.includes("connect-src https:"), "pages may reach any https origin");
 assert.ok(PAGE_CSP.includes("frame-src 'none'"));
+assert.ok(PAGE_CSP.includes("http://*.tapd.cn"), "TAPD media may use its http hosts");
+assert.ok(!PAGE_CSP.includes("img-src 'self' data: http:"), "generic http images stay refused");
 assert.ok(!PAGE_CSP.includes("unsafe-eval"));
 
 console.log("pluginpage_unit: ok");

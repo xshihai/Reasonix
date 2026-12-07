@@ -101,7 +101,8 @@ func TestPluginRPCRefusesAMalformedCall(t *testing.T) {
 
 // A kernel whose controller has no extensions, and a broker that is busy or
 // rate limited, are three different answers: each one tells the page what to do
-// next.
+// next. Every one of them is a coded refusal, because a bare status is what
+// left a page showing "call refused (502)" with nothing to act on.
 func TestPluginRPCMapsTheBrokersRefusals(t *testing.T) {
 	plain := &pluginCtl{root: testenv.TempDir(t)}
 	plainSrv := httptest.NewServer(operatorHandler(New(plain, NewBroadcaster(), config.ServeConfig{})))
@@ -113,17 +114,62 @@ func TestPluginRPCMapsTheBrokersRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
 		want int
+		code string
 	}{
-		{dispatch.ErrNoBroker, http.StatusNotFound},
-		{sidecar.ErrBrokerRateLimited, http.StatusTooManyRequests},
-		{sidecar.ErrBrokerBusy, http.StatusServiceUnavailable},
-		{context.DeadlineExceeded, http.StatusGatewayTimeout},
-		{errors.New("the runtime says no"), http.StatusBadGateway},
+		{dispatch.ErrNoBroker, http.StatusNotFound, codePluginNotInstalled},
+		{sidecar.ErrBrokerRateLimited, http.StatusTooManyRequests, codePluginRPCRateLimit},
+		{sidecar.ErrBrokerBusy, http.StatusServiceUnavailable, codePluginRPCBusy},
+		{context.DeadlineExceeded, http.StatusGatewayTimeout, codePluginRPCTimeout},
+		{errors.New("the runtime says no"), http.StatusBadGateway, codePluginRPCUpstream},
 	} {
 		ctl := &rpcCtl{pluginCtl: pluginCtl{root: testenv.TempDir(t)}, err: tc.err}
 		srv := rpcServer(t, ctl)
-		if resp := postRPC(t, srv.URL, "tapd-board", `{"method":"x"}`); resp.StatusCode != tc.want {
+		resp := postRPC(t, srv.URL, "tapd-board", `{"method":"x"}`)
+		if resp.StatusCode != tc.want {
 			t.Errorf("%v: status = %d, want %d", tc.err, resp.StatusCode, tc.want)
+			continue
 		}
+		var reason struct {
+			Code    string         `json:"code"`
+			Message string         `json:"error"`
+			Params  map[string]any `json:"params"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&reason); err != nil {
+			t.Errorf("%v: a refusal without a code is one the page cannot say: %v", tc.err, err)
+			continue
+		}
+		if reason.Code != tc.code {
+			t.Errorf("%v: code = %q, want %q", tc.err, reason.Code, tc.code)
+		}
+	}
+}
+
+// The runtime's own words reach the page — redacted, because they come from a
+// process the host does not trust — and a credential in them never does.
+// Without this the page showed a status code and the reason lived only in the
+// sidecar's stderr.
+func TestPluginRPCUpstreamRefusalCarriesTheRedactedDetail(t *testing.T) {
+	ctl := &rpcCtl{pluginCtl: pluginCtl{root: testenv.TempDir(t)}, err: errors.New("the runtime refused: sk-secretcredential0000000000000000000000")}
+	srv := rpcServer(t, ctl)
+	resp := postRPC(t, srv.URL, "tapd-board", `{"method":"x"}`)
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502", resp.StatusCode)
+	}
+	var body struct {
+		Code   string         `json:"code"`
+		Error  string         `json:"error"`
+		Params map[string]any `json:"params"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Code != codePluginRPCUpstream {
+		t.Fatalf("code = %q, want %q", body.Code, codePluginRPCUpstream)
+	}
+	if strings.Contains(body.Params["detail"].(string), "sk-secretcredential") || strings.Contains(body.Error, "sk-secretcredential") {
+		t.Fatalf("a credential reached the page: error=%q params=%v", body.Error, body.Params)
+	}
+	if !strings.Contains(body.Params["detail"].(string), "the runtime refused") {
+		t.Fatalf("the runtime's own words were dropped: %v", body.Params)
 	}
 }

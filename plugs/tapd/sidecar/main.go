@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -32,28 +31,23 @@ type app struct {
 	session promptSubmitter
 }
 
-// list answers from TAPD, or from the sample when the install has no credentials.
+// list answers from TAPD and reports missing credentials as an error.
 func (a *app) list(ctx context.Context, in listArgs) (listResult, error) {
 	if !a.client.configured() {
-		return sampleList(in), nil
+		return listResult{}, errors.New("请配置 TAPD_ACCESS_TOKEN，并重启插件")
 	}
 	return a.client.stories(ctx, in)
 }
 
-func (a *app) story(ctx context.Context, id string) (story, error) {
+func (a *app) story(ctx context.Context, id, workspace string) (story, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return story{}, errors.New("a story id is required")
 	}
 	if !a.client.configured() {
-		for _, s := range sampleStories() {
-			if s.ID == id {
-				return s, nil
-			}
-		}
-		return story{}, fmt.Errorf("story %s is not in the sample data", id)
+		return story{}, errors.New("请配置 TAPD_ACCESS_TOKEN，并重启插件")
 	}
-	return a.client.story(ctx, id)
+	return a.client.story(ctx, id, workspace)
 }
 
 // send puts one story in front of the model of the conversation the host
@@ -61,7 +55,7 @@ func (a *app) story(ctx context.Context, id string) (story, error) {
 func (a *app) send(ctx context.Context, id, text string, mode extension.PromptSubmitMode) (map[string]any, error) {
 	prompt := strings.TrimSpace(text)
 	if prompt == "" {
-		s, err := a.story(ctx, id)
+		s, err := a.story(ctx, id, "")
 		if err != nil {
 			return nil, err
 		}
@@ -74,14 +68,47 @@ func (a *app) send(ctx context.Context, id, text string, mode extension.PromptSu
 	return map[string]any{"queued": refused == "", "refused": refused, "prompt": prompt}, nil
 }
 
+// decode reads one page call's arguments. A frame that is not the object the
+// method expects answers invalid_params with the parser's own words, so the
+// page shows what was wrong rather than the SDK's frozen generic message.
 func decode(args json.RawMessage, v any) error {
 	if len(bytes.TrimSpace(args)) == 0 {
 		return nil
 	}
 	if err := json.Unmarshal(args, v); err != nil {
-		return fmt.Errorf("arguments must be a JSON object: %w", err)
+		return &extension.ProtocolError{Reason: extension.ErrInvalidParams,
+			Message: "arguments must be a JSON object: " + err.Error()}
 	}
 	return nil
+}
+
+// upstream marks a handler's own failure as the runtime's refusal for this one
+// call. The SDK freezes an unwrapped error to the generic "internal" reason,
+// which is how a page ended up showing a bare status instead of "please
+// configure TAPD_*" — the real reason reached only this process's stderr.
+// An error that already names a reason (a bad argument frame) is left alone.
+func upstream(err error) error {
+	var protocolErr *extension.ProtocolError
+	if errors.As(err, &protocolErr) {
+		return err
+	}
+	return &extension.ProtocolError{Reason: extension.ErrRpcUpstream, Message: err.Error()}
+}
+
+// upstreamRPC wraps every page-facing handler so its failure travels as a
+// reason the page can read, not as the SDK's internal fallback.
+func upstreamRPC(handlers map[string]extension.RPCHandler) map[string]extension.RPCHandler {
+	out := make(map[string]extension.RPCHandler, len(handlers))
+	for name, run := range handlers {
+		out[name] = func(ctx context.Context, args json.RawMessage) (any, error) {
+			result, err := run(ctx, args)
+			if err != nil {
+				return nil, upstream(err)
+			}
+			return result, nil
+		}
+	}
+	return out
 }
 
 // decodeList is decode plus the clamps the TAPD endpoint documents.
@@ -106,12 +133,13 @@ func (a *app) tools() map[string]extension.ToolFunc {
 		},
 		"tapd_get_story": func(ctx context.Context, args json.RawMessage) (string, error) {
 			var in struct {
-				ID string `json:"id"`
+				ID          string `json:"id"`
+				WorkspaceID string `json:"workspaceId"`
 			}
 			if err := decode(args, &in); err != nil {
 				return "", err
 			}
-			out, err := a.story(ctx, in.ID)
+			out, err := a.story(ctx, in.ID, in.WorkspaceID)
 			if err != nil {
 				return "", err
 			}
@@ -121,7 +149,44 @@ func (a *app) tools() map[string]extension.ToolFunc {
 }
 
 func (a *app) rpc() map[string]extension.RPCHandler {
-	return map[string]extension.RPCHandler{
+	return upstreamRPC(map[string]extension.RPCHandler{
+		"tapd.projects": func(ctx context.Context, args json.RawMessage) (any, error) {
+			if err := decode(args, &struct{}{}); err != nil {
+				return nil, err
+			}
+			if !a.client.configured() {
+				return nil, errors.New("请配置 TAPD_ACCESS_TOKEN，并重启插件")
+			}
+			projects, err := a.client.projects(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"projects": projects}, nil
+		},
+		"tapd.work": func(ctx context.Context, args json.RawMessage) (any, error) {
+			var in struct {
+				Page          int    `json:"page"`
+				Limit         int    `json:"limit"`
+				WorkspaceID   string `json:"workspaceId"`
+				Status        string `json:"status"`
+				PriorityLabel string `json:"priorityLabel"`
+			}
+			if err := decode(args, &in); err != nil {
+				return nil, err
+			}
+			return a.work(ctx, in.Page, in.Limit, in.WorkspaceID, workFilter{Status: in.Status, PriorityLabel: in.PriorityLabel})
+		},
+		"tapd.item": func(ctx context.Context, args json.RawMessage) (any, error) {
+			var in struct {
+				Type        string `json:"type"`
+				ID          string `json:"id"`
+				WorkspaceID string `json:"workspaceId"`
+			}
+			if err := decode(args, &in); err != nil {
+				return nil, err
+			}
+			return a.item(ctx, in.Type, in.ID, in.WorkspaceID)
+		},
 		"tapd.stories": func(ctx context.Context, args json.RawMessage) (any, error) {
 			in, err := decodeList(args)
 			if err != nil {
@@ -131,42 +196,51 @@ func (a *app) rpc() map[string]extension.RPCHandler {
 		},
 		"tapd.story": func(ctx context.Context, args json.RawMessage) (any, error) {
 			var in struct {
-				ID string `json:"id"`
+				ID          string `json:"id"`
+				WorkspaceID string `json:"workspaceId"`
 			}
 			if err := decode(args, &in); err != nil {
 				return nil, err
 			}
-			return a.story(ctx, in.ID)
+			return a.story(ctx, in.ID, in.WorkspaceID)
 		},
 		"tapd.send": func(ctx context.Context, args json.RawMessage) (any, error) {
 			var in struct {
-				ID   string `json:"id"`
-				Text string `json:"text"`
-				Mode string `json:"mode"`
+				ID          string `json:"id"`
+				Text        string `json:"text"`
+				Mode        string `json:"mode"`
+				Type        string `json:"type"`
+				WorkspaceID string `json:"workspaceId"`
 			}
 			if err := decode(args, &in); err != nil {
 				return nil, err
 			}
+			if in.Type != "" {
+				return a.sendWork(ctx, in.Type, in.ID, in.WorkspaceID, in.Mode)
+			}
 			return a.send(ctx, in.ID, in.Text, extension.PromptSubmitMode(in.Mode))
 		},
-		"tapd.config": func(context.Context, json.RawMessage) (any, error) {
-			return map[string]any{"source": a.source(), "workspaceId": a.workspace()}, nil
+		"tapd.attachment_url": func(ctx context.Context, args json.RawMessage) (any, error) {
+			var in struct {
+				ID          string `json:"id"`
+				WorkspaceID string `json:"workspaceId"`
+			}
+			if err := decode(args, &in); err != nil {
+				return nil, err
+			}
+			return a.client.attachmentURL(ctx, in.WorkspaceID, in.ID)
 		},
-	}
+		"tapd.config": func(context.Context, json.RawMessage) (any, error) {
+			return map[string]any{"source": a.source()}, nil
+		},
+	})
 }
 
 func (a *app) source() string {
 	if a.client.configured() {
 		return "tapd"
 	}
-	return "sample"
-}
-
-func (a *app) workspace() string {
-	if a.client.configured() {
-		return a.client.workspace
-	}
-	return ""
+	return "unconfigured"
 }
 
 func main() {

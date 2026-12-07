@@ -2,11 +2,11 @@
   "apiVersion": "reasonix.io/plugin/v2",
   "name": "tapd",
   "version": "0.1.0",
-  "description": "TAPD 需求查询：安装后可随时手动打开的工作台页面，点一条需求即可发给当前会话；同时向模型提供 TAPD 查询工具。",
+  "description": "TAPD 我的工作：查看指定项目中分配给我的需求、缺陷和任务。",
   "runtime": {
     "command": "${REASONIX_PLUGIN_ROOT}/bin/tapd",
-    "capabilities": ["ui", "secrets", "tools", "session.submit"],
-    "rpc": ["tapd.stories", "tapd.story", "tapd.send", "tapd.config"],
+    "capabilities": ["ui", "secrets", "secrets.live", "tools", "session.submit"],
+    "rpc": ["tapd.stories", "tapd.story", "tapd.projects", "tapd.work", "tapd.item", "tapd.send", "tapd.attachment_url", "tapd.config"],
     "tools": [
       {
         "name": "tapd_query_stories",
@@ -14,7 +14,8 @@
         "inputSchema": {
           "type": "object",
           "properties": {
-            "keyword": { "type": "string", "description": "标题或描述关键字，模糊匹配" },
+            "workspaceId": { "type": "string", "description": "项目 ID；留空时查询个人访问令牌可访问的全部项目" },
+            "keyword": { "type": "string", "description": "标题关键字，模糊匹配" },
             "status": { "type": "string", "description": "TAPD 状态码，如 planning、developing、tested、released" },
             "owner": { "type": "string", "description": "处理人，支持模糊匹配" },
             "iterationId": { "type": "string", "description": "迭代 ID" },
@@ -30,7 +31,7 @@
         "description": "按 ID 读取一条 TAPD 需求的完整内容，含去除 HTML 的详细描述。",
         "inputSchema": {
           "type": "object",
-          "properties": { "id": { "type": "string", "description": "需求 ID" } },
+          "properties": { "id": { "type": "string", "description": "需求 ID" }, "workspaceId": { "type": "string", "description": "项目 ID；留空时在所有可访问项目中查找" } },
           "required": ["id"],
           "additionalProperties": false
         },

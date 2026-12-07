@@ -17,6 +17,10 @@ import (
 // personal skill is to install its source folder in register mode and edit there.
 const UserSkillsDirName = "skills"
 
+// PluginSecretsDirName is the folder under the Reasonix home that holds plugin
+// credentials. The host denies reads of it before its first file exists.
+const PluginSecretsDirName = "plugin-secrets"
+
 // WorkspaceRootRefusal says why a folder cannot be an extra workspace root.
 type WorkspaceRootRefusal string
 
@@ -55,6 +59,10 @@ func (e *WorkspaceRootError) Error() string { return fmt.Sprintf("%s: %s", e.Cod
 // extra-root vetting read this one composition.
 func (c *Config) ForbiddenRootsForRoot(root string) []string {
 	base := c.ForbidReadRootsForRoot(root)
+	// Deny the entire credential store even before its first file exists.
+	if home := c.Roots().Dir(RootHome); home != "" {
+		base = appendUniqueResolved(base, filepath.Join(home, PluginSecretsDirName))
+	}
 	base = appendUniqueResolved(base, secrets.ForbiddenReadPaths(c.Secrets.ProtectSensitiveFiles)...)
 	base = appendUniqueResolved(base, append(secrets.HostSecretPaths(), c.Roots().RemoteStateDir(), c.Roots().ScheduleDir())...)
 	if peers := c.Roots().PeersDir(); peers != "" {

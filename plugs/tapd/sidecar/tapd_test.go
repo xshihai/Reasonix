@@ -4,15 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	extension "github.com/xshihai/Reasonix/sdk/go"
 )
 
-// TAPD's own answer shape, as its "获取需求" document prints it.
 const tapdStories = `{
   "status": 1,
   "data": [
@@ -22,19 +24,38 @@ const tapdStories = `{
   "info": {"total": 2, "current_page": 1, "page_size": 30, "total_page": 1}
 }`
 
+const tapdUserInfo = `{"status":1,"data":{"id":"6081","nick":"alice","name":"测试用户"},"info":"success"}`
+
+const tapdProjects = `{"status":1,"data":[{"Workspace":{"id":"62428315","name":"演示项目","category":"product","status":"normal"}},{"Workspace":{"id":"999","name":"组织","category":"organization","status":"normal"}}],"info":"success"}`
+
+// commonAPI answers the two calls the token needs before any work query:
+// who the token belongs to, and which projects it can reach.
+func commonAPI(w http.ResponseWriter, r *http.Request) bool {
+	switch r.URL.Path {
+	case "/users/info":
+		fmt.Fprint(w, tapdUserInfo)
+		return true
+	case "/workspaces/user_participant_projects":
+		fmt.Fprint(w, tapdProjects)
+		return true
+	}
+	return false
+}
+
 // The client asks for stories the way the document does: a GET on /stories
-// with the workspace and the filters in the query and the API account in a
-// Basic header, and reads data[].Story out of the answer.
+// with the workspace and the filters in the query and the personal access
+// token in a Bearer header, and reads data[].Story out of the answer.
 func TestStoriesAreRequestedTheWayTAPDDocumentsThem(t *testing.T) {
 	var got *http.Request
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if commonAPI(w, r) {
+			return
+		}
 		got = r
 		_, _ = w.Write([]byte(tapdStories))
 	}))
 	t.Cleanup(server.Close)
-	t.Setenv(secretUser, "api_user")
-	t.Setenv(secretPassword, "api:password")
-	t.Setenv(secretWorkspace, "62428315")
+	t.Setenv(secretToken, "personal-token")
 	a := newApp()
 	a.client.base = server.URL
 
@@ -42,12 +63,11 @@ func TestStoriesAreRequestedTheWayTAPDDocumentsThem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if got.Method != http.MethodGet || got.URL.Path != "/stories" {
-		t.Fatalf("%s %s, want GET /stories", got.Method, got.URL.Path)
+	if got == nil || got.Method != http.MethodGet || got.URL.Path != "/stories" {
+		t.Fatalf("request = %v", got)
 	}
-	user, password, ok := got.BasicAuth()
-	if !ok || user != "api_user" || password != "api:password" {
-		t.Fatalf("basic auth = %q %q %v", user, password, ok)
+	if header := got.Header.Get("Authorization"); header != "Bearer personal-token" {
+		t.Fatalf("authorization = %q", header)
 	}
 	query := got.URL.Query()
 	if query.Get("workspace_id") != "62428315" || query.Get("status") != "developing" || query.Get("name") != "登录" {
@@ -56,7 +76,7 @@ func TestStoriesAreRequestedTheWayTAPDDocumentsThem(t *testing.T) {
 	if query.Get("limit") != "200" || query.Get("page") != "1" {
 		t.Fatalf("limit/page = %s/%s, want the documented bounds", query.Get("limit"), query.Get("page"))
 	}
-	if out.Source != "tapd" || out.WorkspaceID != "62428315" || out.Total != 2 || len(out.Stories) != 2 {
+	if out.Source != "tapd" || out.Total == nil || *out.Total != 2 || len(out.Stories) != 2 {
 		t.Fatalf("out = %+v", out)
 	}
 	first := out.Stories[0]
@@ -71,17 +91,44 @@ func TestStoriesAreRequestedTheWayTAPDDocumentsThem(t *testing.T) {
 	}
 }
 
+// TAPD sends some fields as numbers and some as strings; a row is still a row.
+func TestStoriesAcceptNumericFieldsAndStringTotals(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if commonAPI(w, r) {
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":1,"data":[{"Story":{"id":123,"name":"数字编号","status":"developing","owner":789,"priority":4,"description":null}}],"info":{"total":"1"}}`))
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv(secretToken, "token")
+	a := newApp()
+	a.client.base = server.URL
+
+	out, err := a.list(context.Background(), listArgs{})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(out.Stories) != 1 || out.Total == nil || *out.Total != 1 {
+		t.Fatalf("out = %+v", out)
+	}
+	got := out.Stories[0]
+	if got.ID != "123" || got.Owner != "789" || got.Priority != "4" || got.Description != "" {
+		t.Fatalf("story = %+v; want numeric fields read as text", got)
+	}
+}
+
 // A refused or broken answer is an error the model reads, never an empty list
 // that looks like "nothing to do".
 func TestAnAPIFailureIsAnErrorNotAnEmptyList(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if commonAPI(w, r) {
+			return
+		}
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"status":0,"info":"auth fail"}`))
 	}))
 	t.Cleanup(server.Close)
-	t.Setenv(secretUser, "api_user")
-	t.Setenv(secretPassword, "wrong")
-	t.Setenv(secretWorkspace, "62428315")
+	t.Setenv(secretToken, "wrong-token")
 	a := newApp()
 	a.client.base = server.URL
 
@@ -94,41 +141,69 @@ func TestAnAPIFailureIsAnErrorNotAnEmptyList(t *testing.T) {
 	}
 }
 
-// An install with no credentials is not a broken install: the page and the
-// tools answer with the sample, labelled as such, and the page's filters work.
-func TestWithoutCredentialsTheAnswerIsTheLabelledSample(t *testing.T) {
-	t.Setenv(secretUser, "")
-	t.Setenv(secretPassword, "")
-	t.Setenv(secretWorkspace, "")
+// A live runtime reads the host's secret file on every call, and a changed
+// token invalidates the identity cached for the previous one.
+func TestTokenIsReloadedFromTheHostFile(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		fmt.Fprintf(w, `{"status":1,"data":{"nick":"%s"},"info":"success"}`, token+"-user")
+	}))
+	t.Cleanup(server.Close)
+	path := filepath.Join(t.TempDir(), "tapd.json")
+	write := func(token string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(`{"keys":{"TAPD_ACCESS_TOKEN":"`+token+`"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("first")
+	t.Setenv(secretToken, "")
+	t.Setenv(secretsFile, path)
 	a := newApp()
+	a.client.base = server.URL
+	if !a.client.configured() || a.client.tokenNow() != "first" {
+		t.Fatal("the host file was not read")
+	}
+	first, err := a.client.owner(context.Background())
+	if err != nil || first != "first-user" {
+		t.Fatalf("owner = %q, %v", first, err)
+	}
+	write("second")
+	second, err := a.client.owner(context.Background())
+	if err != nil || second != "second-user" {
+		t.Fatalf("cached identity survived a changed token: %q, %v", second, err)
+	}
+}
 
-	out, err := a.list(context.Background(), listArgs{Status: "developing"})
-	if err != nil {
-		t.Fatalf("list: %v", err)
+// Missing credentials must not be mistaken for real data.
+func TestWithoutCredentialsReturnsAnError(t *testing.T) {
+	t.Setenv(secretToken, "")
+	a := newApp()
+	if _, err := a.list(context.Background(), listArgs{}); err == nil {
+		t.Fatal("missing credentials must fail")
 	}
-	if out.Source != "sample" || out.Total != 2 || len(out.Stories) != 2 || out.WorkspaceID != "" {
-		t.Fatalf("out = %+v", out)
+	if _, err := a.work(context.Background(), 1, 30, "", workFilter{}); err == nil {
+		t.Fatal("missing credentials must fail")
 	}
-	if out.Stories[0].ID != "1137" || out.Stories[0].StatusLabel == "" {
-		t.Fatalf("first = %+v", out.Stories[0])
-	}
-	if got := sampleList(listArgs{Keyword: "CSV"}); got.Total != 1 || got.Stories[0].ID != "1149" {
-		t.Fatalf("keyword filter = %+v", got)
-	}
-	config := a.rpc()["tapd.config"]
-	answer, err := config(context.Background(), nil)
-	if err != nil || answer.(map[string]any)["source"] != "sample" {
+	answer, err := a.rpc()["tapd.config"](context.Background(), nil)
+	if err != nil || answer.(map[string]any)["source"] != "unconfigured" {
 		t.Fatalf("config = %v, %v", answer, err)
 	}
 }
 
 // "Send to session" is one prompt that carries the story the user clicked.
 func TestSendHandsTheModelTheStoryTheUserClicked(t *testing.T) {
-	t.Setenv(secretUser, "")
-	t.Setenv(secretPassword, "")
-	t.Setenv(secretWorkspace, "")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if commonAPI(w, r) {
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":1,"data":[{"Story":{"id":"1142","name":"看板列宽在窄屏下塌陷","status":"planning","owner":"周野"}}]}`))
+	}))
+	defer server.Close()
+	t.Setenv(secretToken, "token")
 	var prompt string
 	a := newApp()
+	a.client.base = server.URL
 	a.session = submitFunc(func(_ context.Context, text string, _ extension.PromptSubmitMode) (string, error) {
 		prompt = text
 		return "", nil
@@ -149,8 +224,8 @@ func TestSendHandsTheModelTheStoryTheUserClicked(t *testing.T) {
 	if !strings.HasSuffix(prompt, "先查阅代码定位相关实现，再给出处理方案。") {
 		t.Fatalf("prompt = %q", prompt)
 	}
-	if _, err := a.send(context.Background(), "9999", "", ""); err == nil {
-		t.Fatal("a story that does not exist was sent")
+	if _, err := a.send(context.Background(), "", "", ""); err == nil {
+		t.Fatal("a missing story id was sent")
 	}
 }
 
@@ -172,6 +247,44 @@ func TestSendReportsTheHostsRefusal(t *testing.T) {
 	})
 	if _, err := a.send(context.Background(), "", "just this", ""); err == nil {
 		t.Fatal("a failed submit reported success")
+	}
+}
+
+// A page's call that fails upstream must reach the page as the runtime's own
+// refusal, carrying its words — not as the SDK's frozen "internal" reason.
+func TestAPageRefusalCarriesTheRuntimesOwnWords(t *testing.T) {
+	t.Setenv(secretToken, "")
+	a := newApp()
+	_, err := a.rpc()["tapd.work"](context.Background(), json.RawMessage(`{}`))
+	var protocolErr *extension.ProtocolError
+	if !errors.As(err, &protocolErr) || protocolErr.Reason != extension.ErrRpcUpstream {
+		t.Fatalf("err = %v, want an rpc.upstream protocol error", err)
+	}
+	if !strings.Contains(protocolErr.Message, "请配置 TAPD_ACCESS_TOKEN") {
+		t.Fatalf("message = %q, want the configure-TAPD prompt", protocolErr.Message)
+	}
+}
+
+// A missing handler (unknown type, a bad id) is the runtime's refusal too, so
+// it travels with its own reason rather than the SDK's internal fallback.
+func TestAHandlerRefusalAlsoKeepsItsReason(t *testing.T) {
+	t.Setenv(secretToken, "token")
+	a := newApp()
+	_, err := a.rpc()["tapd.item"](context.Background(), json.RawMessage(`{"type":"nope","id":"1"}`))
+	var protocolErr *extension.ProtocolError
+	if !errors.As(err, &protocolErr) || protocolErr.Reason != extension.ErrRpcUpstream {
+		t.Fatalf("err = %v, want an rpc.upstream protocol error", err)
+	}
+}
+
+// A call whose arguments do not fit the method is a malformed frame, not an
+// upstream failure: it keeps invalid_params so the page can tell them apart.
+func TestBadArgumentsKeepTheirOwnReason(t *testing.T) {
+	a := newApp()
+	_, err := a.rpc()["tapd.item"](context.Background(), json.RawMessage(`"not an object"`))
+	var protocolErr *extension.ProtocolError
+	if !errors.As(err, &protocolErr) || protocolErr.Reason != extension.ErrInvalidParams {
+		t.Fatalf("err = %v, want an invalid_params protocol error", err)
 	}
 }
 

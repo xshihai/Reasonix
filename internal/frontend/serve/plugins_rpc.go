@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/internal/base/secrets"
 	"reasonix/internal/ext/extension/dispatch"
 	"reasonix/internal/ext/extension/sidecar"
 )
@@ -22,6 +23,24 @@ const (
 	maxPluginRPCBody   = 256 << 10
 	maxPluginRPCMethod = 200
 	pluginRPCTimeout   = 40 * time.Second
+)
+
+// The broker's refusals, named as EXTENSION_UI.md's error table names them so
+// the page can say which one happened. A bare status is what left a page
+// showing "call refused (502)" with nothing to act on.
+const (
+	codePluginNotInstalled = "plugin.not_installed"
+	codePluginBadName      = "plugin.bad_name"
+	// codePluginRPCTooLarge is the request cap (256 KiB), not the response one.
+	codePluginRPCTooLarge = "rpc.too_large"
+	// rpc.rate_limited is separate from rpc.busy because they ask the page for
+	// different things: slow down, versus wait and retry.
+	codePluginRPCRateLimit = "rpc.rate_limited"
+	codePluginRPCBusy      = "rpc.busy"
+	codePluginRPCTimeout   = "rpc.timeout"
+	// codePluginRPCUpstream is the runtime's own refusal; its detail is the
+	// extension's words, redacted before they leave the host.
+	codePluginRPCUpstream = "rpc.upstream"
 )
 
 var pluginNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -44,34 +63,42 @@ type pluginRPCResponse struct {
 }
 
 // pluginRPC is POST /plugins/{name}/rpc: one page, one call, its own plugin.
+// Every refusal here carries a dotted code, because the page has nothing else
+// to say: a bare status is what left it showing "call refused (502)".
 func (s *Server) pluginRPC(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !pluginNamePattern.MatchString(name) {
-		writeErr(w, http.StatusBadRequest, errors.New("invalid plugin name"))
+		refuse(w, http.StatusBadRequest, codePluginBadName, "that is not a plugin name", nil)
 		return
 	}
 	source, ok := s.ctrl.(pluginRPCSource)
 	if !ok {
-		writeErr(w, http.StatusNotFound, errors.New(dispatch.ErrNoBroker.Error()))
+		refuse(w, http.StatusNotFound, codePluginNotInstalled, dispatch.ErrNoBroker.Error(), nil)
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxPluginRPCBody+1))
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, errors.New("unreadable body"))
+		badBody(w)
 		return
 	}
 	if len(body) > maxPluginRPCBody {
-		writeErr(w, http.StatusRequestEntityTooLarge, errors.New("call is too large"))
+		refuse(w, http.StatusRequestEntityTooLarge, codePluginRPCTooLarge, "call is too large",
+			map[string]any{"limit": maxPluginRPCBody})
 		return
 	}
 	var req pluginRPCRequest
 	if err := json.Unmarshal(body, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, errors.New("body must be a JSON object"))
+		badBody(w)
 		return
 	}
 	req.Method = strings.TrimSpace(req.Method)
-	if req.Method == "" || len(req.Method) > maxPluginRPCMethod {
-		writeErr(w, http.StatusBadRequest, errors.New("method is required"))
+	if req.Method == "" {
+		missingField(w, "method")
+		return
+	}
+	if len(req.Method) > maxPluginRPCMethod {
+		refuse(w, http.StatusBadRequest, codeBadValue, "method is longer than this build accepts",
+			map[string]any{"field": "method", "max": maxPluginRPCMethod})
 		return
 	}
 	args := req.Args
@@ -91,20 +118,23 @@ func (s *Server) pluginRPC(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, pluginRPCResponse{Result: result})
 }
 
-// writePluginRPCError turns a broker failure into the status a page can act on:
-// 404 nothing is serving it, 429 it asked too often, 503 busy or down, 504 the
-// runtime did not answer in time, 502 the runtime answered with a refusal.
+// writePluginRPCError turns a broker failure into the refusal a page can act
+// on: 404 nothing serving it, 429 too many calls, 503 busy or down, 504 no
+// answer in time, 502 the runtime's own refusal. The 502 carries the runtime's
+// words — credential-redacted, since they come from a process the host does
+// not trust — so the page shows the reason, not a bare status.
 func writePluginRPCError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, dispatch.ErrNoBroker):
-		writeErr(w, http.StatusNotFound, errors.New(err.Error()))
+		refuse(w, http.StatusNotFound, codePluginNotInstalled, dispatch.ErrNoBroker.Error(), nil)
 	case errors.Is(err, sidecar.ErrBrokerRateLimited):
-		writeErr(w, http.StatusTooManyRequests, errors.New("too many calls; wait a moment"))
+		refuse(w, http.StatusTooManyRequests, codePluginRPCRateLimit, "too many calls; wait a moment", nil)
 	case errors.Is(err, sidecar.ErrBrokerBusy):
-		writeErr(w, http.StatusServiceUnavailable, errors.New("the runtime is busy; retry shortly"))
+		refuse(w, http.StatusServiceUnavailable, codePluginRPCBusy, "the runtime is busy; retry shortly", nil)
 	case errors.Is(err, context.DeadlineExceeded):
-		writeErr(w, http.StatusGatewayTimeout, errors.New("the runtime did not answer in time"))
+		refuse(w, http.StatusGatewayTimeout, codePluginRPCTimeout, "the runtime did not answer in time", nil)
 	default:
-		writeErr(w, http.StatusBadGateway, errors.New(err.Error()))
+		detail := secrets.RedactCredentials(err.Error())
+		refuse(w, http.StatusBadGateway, codePluginRPCUpstream, detail, map[string]any{"detail": detail})
 	}
 }

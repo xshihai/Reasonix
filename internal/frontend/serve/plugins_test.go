@@ -267,6 +267,47 @@ func TestPluginRemove(t *testing.T) {
 	}
 }
 
+func TestPluginRemoveClearsStagingCopies(t *testing.T) {
+	home, _, base := pluginHome(t)
+	src := testenv.TempDir(t)
+	writePluginSource(t, src)
+	postJSON(t, base+"/plugins/install", map[string]any{"source": src})
+
+	st, err := pluginpkg.LoadState(home)
+	if err != nil || len(st.Plugins) != 1 {
+		t.Fatalf("state = %+v, err = %v", st, err)
+	}
+	activeRoot := pluginpkg.ResolveRoot(home, st.Plugins[0].Root)
+	pluginsDir := pluginpkg.PluginsDir(home)
+	if _, err := os.Stat(activeRoot); err != nil {
+		t.Fatalf("active root missing before remove: %v", err)
+	}
+	// A superseded staging sibling stands in for the copies an update leaves
+	// behind; both must go when the plugin is uninstalled.
+	sibling := filepath.Join(pluginsDir, ".demo.staging-leftover")
+	if err := os.MkdirAll(sibling, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, base+"/plugins/demo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE /plugins/demo = %d", resp.StatusCode)
+	}
+	for _, gone := range []string{activeRoot, sibling, pluginpkg.InstallRoot(home, "demo")} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Fatalf("%s survived the remove: %v", gone, err)
+		}
+	}
+}
+
 func TestPluginExportStripsCredentials(t *testing.T) {
 	_, _, base := pluginHome(t)
 	src := testenv.TempDir(t)

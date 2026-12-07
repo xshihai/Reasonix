@@ -404,6 +404,16 @@ function fromWindow(event) {
   return win && !win.isDestroyed() && event.sender === win.webContents ? win : null;
 }
 
+// A plugin page lives in a child WebContentsView, so its IPC sender is not the
+// main window's own contents. Dialogs still have to be modal to that window:
+// resolve the owner from the sender and only accept this launch's window.
+function pluginPageWindow(event) {
+  if (!win || win.isDestroyed() || !event || !event.sender) return null;
+  const owner = BrowserWindow.fromWebContents(event.sender) ||
+    (typeof event.sender.getOwnerBrowserWindow === "function" ? event.sender.getOwnerBrowserWindow() : null);
+  return owner && !owner.isDestroyed() && owner === win ? win : null;
+}
+
 // The page reads navigator.languages[0], which is the first preferred system
 // language; app.getLocale() is the locale Chromium resolved, which can differ.
 const uiLang = () => uiLanguage(loadPrefs(prefsFile(app.getPath("userData"))), app.getPreferredSystemLanguages()[0] ?? app.getLocale());
@@ -509,7 +519,7 @@ ipcMain.handle("shell:open-file", (event, base, rel) =>
 // A dismissed dialog answers with "", which is what the page reads as "they
 // said no". Only a failure to write is an error.
 async function saveTo(event, name, write) {
-  const target = fromWindow(event);
+  const target = fromWindow(event) || pluginPageWindow(event);
   if (!target) return "";
   const picked = await dialog.showSaveDialog(target, { defaultPath: name });
   if (picked.canceled || !picked.filePath) return "";
@@ -593,7 +603,19 @@ app.whenReady().then(() => {
   if (!primary || quitting) return;
   // A page's broker call is made here, with the token this process already
   // holds, so a page never gets one of its own.
-  installPluginPages({ ipcMain, fromWindow, rpc: (plugin, method, args, runtime) => client.pluginRPC(plugin, method, args, runtime) });
+  installPluginPages({ ipcMain, fromWindow, rpc: (plugin, method, args, runtime) => client.pluginRPC(plugin, method, args, runtime),
+    secrets: (plugin, operation, values, runtime) => client.pluginSecrets(plugin, operation, values, runtime),
+    download: (event, url, filename) => saveTo(event, filename, async (target) => {
+      const response = await fetch(url, { redirect: "follow" });
+      if (!response.ok) throw new Error(`附件下载失败（HTTP ${response.status}）`);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.length > 200 * 1024 * 1024) throw new Error("附件超过 200 MB");
+      await fs.writeFile(target, bytes);
+    }),
+    browserOpen: (event, url) => {
+      if (!pluginPageWindow(event) || !client) return null;
+      return client.json("POST", "/browser/open", { url, newTab: true });
+    } });
   windowShortcut = createGlobalShortcut({
     globalShortcut,
     binding: savedPrefs[SHORTCUT_PREF] ?? "",

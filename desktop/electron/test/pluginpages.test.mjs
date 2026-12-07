@@ -49,7 +49,8 @@ function installElectronStub() {
       this.handlers.get(name)?.(...args);
     }
     setWindowOpenHandler() {}
-    loadURL() {
+    loadURL(url) {
+      this.loaded = url;
       return Promise.resolve();
     }
     close() {}
@@ -95,6 +96,11 @@ function opened(rpc, runtime, win = window()) {
   const page = pages.pages.get(id);
   return { pages, id, contentsId: page.view.webContents.id, view: page.view };
 }
+
+test("plugin pages load with a file version so a reinstall cannot be cached", () => {
+  const { view } = opened(recording(() => {}));
+  assert.match(view.webContents.loaded, /\?v=\d+$/);
+});
 
 // recording answers every call with answered, after writing it down.
 function recording(calls, answered) {
@@ -166,6 +172,18 @@ test("a runtime the renderer invented never becomes part of a call", async () =>
   for (const call of calls) assert.equal(call[3], "", `a runtime escaped into a call: ${JSON.stringify(call[3])}`);
 });
 
+test("secret calls bind plugin identity to the sender and reject invalid input", async () => {
+  const seen = [];
+  const { pages, contentsId } = opened(async () => null, "/rt/r2");
+  pages.secrets = async (...args) => { seen.push(args); return { keys: ["PASSWORD"] }; };
+  assert.deepEqual(await pages.credentials(contentsId, "save", { PASSWORD: "secret" }), { keys: ["PASSWORD"] });
+  assert.deepEqual(seen, [["tapd", "save", { PASSWORD: "secret" }, "/rt/r2"]]);
+  await assert.rejects(pages.credentials(-1, "save", { PASSWORD: "secret" }));
+  await assert.rejects(pages.credentials(contentsId, "save", { PASSWORD: 123 }));
+  await assert.rejects(pages.credentials(contentsId, "delete", {}));
+  assert.equal(seen.length, 1);
+});
+
 test("the broker call is addressed to the pane's runtime and nowhere else", async () => {
   const seen = [];
   const server = http.createServer((req, res) => {
@@ -191,4 +209,72 @@ test("the broker call is addressed to the pane's runtime and nowhere else", asyn
   } finally {
     server.close();
   }
+});
+
+// A refusal is the one answer a page has to be able to read. The kernel sends a
+// structured Reason now; a proxy or a half-open kernel may still send prose. The
+// old code parsed the body as JSON and threw the parsed text away on failure, so
+// a 502 reached the page as "call refused (502)" with nothing to act on.
+test("a refused broker call carries the kernel's reason, JSON or not", async () => {
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      const coded = req.url.includes("coded");
+      res.statusCode = 502;
+      if (coded) {
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ code: "rpc.upstream", error: "请配置 TAPD_API_USER" }));
+      } else {
+        res.setHeader("content-type", "text/plain");
+        res.end("the runtime is not serving this plugin");
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { StudioHost } = require("../src/hostclient.js");
+    const client = new StudioHost(`http://127.0.0.1:${server.address().port}`, "the-launch-credential");
+    // A structured Reason: the message reaches the page, not a bare status.
+    await assert.rejects(client.pluginRPC("coded", "tapd.work", { page: 1 }), (err) => err.message.includes("请配置 TAPD_API_USER"));
+    // Prose that is not JSON is kept verbatim: a sentence still beats a number.
+    await assert.rejects(client.pluginRPC("tapd", "tapd.work", { page: 1 }), (err) => err.message === "the runtime is not serving this plugin");
+  } finally {
+    server.close();
+  }
+});
+
+test("plugin attachment downloads are confined to TAPD hosts", async () => {
+  installElectronStub();
+  const { tapdDownloadURL } = require("../src/pluginpages.js");
+  assert.equal(tapdDownloadURL("https://file.tapd.cn/tmp/x"), "https://file.tapd.cn/tmp/x");
+  assert.equal(tapdDownloadURL("http://file.tapd.oa.com/tmp/x?salt=1"), "http://file.tapd.oa.com/tmp/x?salt=1");
+  assert.equal(tapdDownloadURL("https://evil.example.com/x"), null);
+  assert.equal(tapdDownloadURL("javascript:alert(1)"), null);
+});
+
+test("plugin downloads are handed to the host save callback", async () => {
+  installElectronStub();
+  const { PluginPages } = require("../src/pluginpages.js");
+  const seen = [];
+  const pages = new PluginPages({ fromWindow: () => null, rpc: async () => null,
+    download: async (_event, url, name) => { seen.push([url, name]); return "D:\\saved.pdf"; } });
+  const id = pages.open(window(), "tapd", "index.html");
+  const contentsId = pages.pages.get(id).view.webContents.id;
+  assert.equal(await pages.download({ sender: { id: contentsId } }, "https://file.tapd.cn/a.pdf", "a/b.pdf"), "D:\\saved.pdf");
+  assert.deepEqual(seen, [["https://file.tapd.cn/a.pdf", "a_b.pdf"]]);
+});
+
+test("plugin page links reach the built-in browser only after validation", async () => {
+  installElectronStub();
+  const { PluginPages } = require("../src/pluginpages.js");
+  const seen = [];
+  const pages = new PluginPages({ fromWindow: () => null, rpc: async () => null,
+    browserOpen: async (_event, url) => { seen.push(url); return { id: "tab-1" }; } });
+  const id = pages.open(window(), "tapd", "index.html");
+  const contentsId = pages.pages.get(id).view.webContents.id;
+  const event = { sender: { id: contentsId } };
+  assert.deepEqual(await pages.openBrowser(event, "https://www.tapd.cn/123"), { id: "tab-1" });
+  assert.deepEqual(seen, ["https://www.tapd.cn/123"]);
+  await assert.rejects(pages.openBrowser(event, "javascript:alert(1)"));
+  await assert.rejects(pages.openBrowser({ sender: { id: -1 } }, "https://www.tapd.cn/123"));
 });

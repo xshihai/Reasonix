@@ -103,19 +103,15 @@ func syncPluginCopy(root string) error {
 	return nil
 }
 
-// A replacement published beside the old tree leaves that tree, and any earlier
-// replacement, on disk so a watched directory cannot block it. Removing the
-// plugin is when those are reclaimed; one that cannot be removed now is left
-// for the next removal and does not fail an uninstall the registry already
-// recorded.
-func removeSupersededPluginCopies(reasonixHome, pluginsDir, name string) {
-	_ = os.RemoveAll(filepath.Join(pluginsDir, name))
+// supersededPluginCopies returns the plugin's canonical install dir and any
+// ".name.staging-*" sibling that the registry no longer points at. A directory
+// the registry still points at is never returned: another plugin's name may
+// share the prefix.
+func supersededPluginCopies(reasonixHome, pluginsDir, name string) []string {
 	entries, err := os.ReadDir(pluginsDir)
 	if err != nil {
-		return
+		return nil
 	}
-	// Another plugin's name may share the prefix, so a directory the registry
-	// still points at is never touched.
 	inUse := map[string]bool{}
 	if st, err := pluginpkg.LoadState(reasonixHome); err == nil {
 		for _, p := range st.Plugins {
@@ -123,10 +119,44 @@ func removeSupersededPluginCopies(reasonixHome, pluginsDir, name string) {
 		}
 	}
 	prefix := "." + name + ".staging-"
+	var copies []string
 	for _, entry := range entries {
 		path := filepath.Join(pluginsDir, entry.Name())
-		if entry.IsDir() && strings.HasPrefix(entry.Name(), prefix) && !inUse[filepath.Clean(path)] {
-			_ = os.RemoveAll(path)
+		if !entry.IsDir() || inUse[filepath.Clean(path)] {
+			continue
+		}
+		// A probe left behind by an interrupted reclamation is still ours to
+		// reclaim; strip the suffix before matching it against the plugin's
+		// canonical name and staging prefix.
+		base := strings.TrimSuffix(entry.Name(), reclaimProbeSuffix)
+		if base == name || strings.HasPrefix(base, prefix) {
+			copies = append(copies, path)
 		}
 	}
+	return copies
 }
+
+const reclaimProbeSuffix = ".reclaim-probe"
+
+// reclaimSupersededPluginCopies runs after a successful update and keeps the
+// accumulation of staging copies bounded. On Windows it first probes each tree
+// with a rename: a watcher or sidecar holding the tree denies the rename even
+// though FILE_SHARE_DELETE permits an unlink. Such a tree must survive — the
+// sibling publication exists precisely so a watched directory is never
+// disturbed — so it is left for the next update or for uninstall. An idle tree
+// is renamed to a private name and removed from there.
+func reclaimSupersededPluginCopies(reasonixHome, pluginsDir, name string) {
+	for _, path := range supersededPluginCopies(reasonixHome, pluginsDir, name) {
+		// An already-renamed probe has passed the occupancy check; probing it
+		// again could rename it to ".reclaim-probe.reclaim-probe" forever.
+		if siblingPublication && !strings.HasSuffix(path, reclaimProbeSuffix) {
+			probe := path + reclaimProbeSuffix
+			if err := os.Rename(path, probe); err != nil {
+				continue
+			}
+			path = probe
+		}
+		_ = os.RemoveAll(path)
+	}
+}
+

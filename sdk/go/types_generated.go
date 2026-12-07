@@ -84,6 +84,7 @@ var frozenErrorSpecs = map[ErrorReason]errorSpec{
 	ErrProtocolError:         {CodeInvalidRequest, "The extension protocol frame or envelope is invalid.", false},
 	ErrProviderFailed:        {DomainErrorCode, "The extension provider stream failed.", true},
 	ErrProviderInterrupted:   {DomainErrorCode, "The extension provider stream was interrupted.", true},
+	ErrRpcUpstream:           {DomainErrorCode, "The extension runtime refused the call.", false},
 	ErrSchemaMismatch:        {DomainErrorCode, "A capability schema hash does not match the expected pin.", false},
 	ErrShutdownTimeout:       {DomainErrorCode, "The extension did not shut down within the requested timeout.", true},
 	ErrStaleGeneration:       {DomainErrorCode, "The message belongs to a superseded runtime generation.", false},
@@ -786,6 +787,7 @@ const (
 	ErrProtocolError         ErrorReason = "protocol_error"
 	ErrProviderFailed        ErrorReason = "provider_failed"
 	ErrProviderInterrupted   ErrorReason = "provider_interrupted"
+	ErrRpcUpstream           ErrorReason = "rpc.upstream"
 	ErrSchemaMismatch        ErrorReason = "schema_mismatch"
 	ErrShutdownTimeout       ErrorReason = "shutdown_timeout"
 	ErrStaleGeneration       ErrorReason = "stale_generation"

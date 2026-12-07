@@ -35,6 +35,22 @@ func TestSecretEnvOnlyForADeclaredCapability(t *testing.T) {
 	}
 }
 
+func TestSecretFileIsInjectedOnlyForLiveRuntimes(t *testing.T) {
+	home := testenv.TempDir(t)
+	SetSecretsHome(home)
+	t.Cleanup(func() { SetSecretsHome("") })
+	live := &pluginpkg.RuntimeSpec{Command: "./x", Capabilities: []string{"secrets", pluginpkg.CapabilitySecretsLive}}
+	env := strings.Join(secretEnv("pm-tapd", live), "\n")
+	want := secretsFileEnv + "=" + pluginpkg.SecretsPath(home, "pm-tapd")
+	if !strings.Contains(env, want) {
+		t.Fatalf("env = %q, want %q", env, want)
+	}
+	launchOnly := &pluginpkg.RuntimeSpec{Command: "./x", Capabilities: []string{"secrets"}}
+	if env := strings.Join(secretEnv("pm-tapd", launchOnly), "\n"); strings.Contains(env, secretsFileEnv) {
+		t.Fatalf("launch-only runtime got a live secret path: %q", env)
+	}
+}
+
 func TestRuntimeEnvPassesSecretsThroughWithTheIdentityBlock(t *testing.T) {
 	home := testenv.TempDir(t)
 	if err := pluginpkg.SetSecret(home, "pm-tapd", "TOKEN", "tok"); err != nil {

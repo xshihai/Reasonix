@@ -1,4 +1,5 @@
 "use strict";
+const fs = require("node:fs");
 const path = require("node:path");
 
 // The scheme a plugin page is served from. It is standard and secure so the
@@ -15,9 +16,9 @@ const PAGE_CSP = [
   "default-src 'none'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: https:",
+  "img-src 'self' data: https: http://*.tapd.cn http://*.tapd.oa.com http://*.tapd.tencent.com",
   "font-src 'self' https:",
-  "media-src https:",
+  "media-src https: http://*.tapd.cn http://*.tapd.oa.com http://*.tapd.tencent.com",
   "connect-src https:",
   "frame-src 'none'",
   "form-action 'none'",
@@ -45,10 +46,28 @@ const CONTENT_TYPES = {
 
 // pluginRoot is where one plugin's files live. The home is explicit so a test
 // and a second install (REASONIX_HOME) both work, and never derived from the
-// page's own address.
+// page's own address. An installed package keeps its files under a generation
+// root; the name-shaped directory is only the pre-package fallback.
 function pluginRoot(home, name) {
   if (!isPluginName(name)) throw new Error(`invalid plugin name ${JSON.stringify(name)}`);
-  return path.join(home, "plugins", name);
+  return installedRoot(home, name) || path.join(home, "plugins", name);
+}
+
+function installedRoot(home, name) {
+  let state;
+  try {
+    state = JSON.parse(fs.readFileSync(path.join(home, "plugin-packages.json"), "utf8"));
+  } catch {
+    return "";
+  }
+  const entry = state && Array.isArray(state.plugins) ? state.plugins.find((p) => p && p.name === name) : null;
+  if (!entry || typeof entry.root !== "string" || !entry.root.trim()) return "";
+  const root = path.isAbsolute(entry.root) ? path.resolve(entry.root) : path.resolve(home, entry.root);
+  if (!path.isAbsolute(entry.root)) {
+    const plugins = path.resolve(home, "plugins");
+    if (root !== plugins && !root.startsWith(plugins + path.sep)) return "";
+  }
+  return root;
 }
 
 function isPluginName(name) {

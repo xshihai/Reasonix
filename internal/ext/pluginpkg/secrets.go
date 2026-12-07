@@ -9,8 +9,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"reasonix/internal/base/fileutil"
+	"reasonix/internal/contract/config"
 )
 
 // Plugin secrets are user-level credentials the host holds on a runtime's
@@ -37,7 +39,7 @@ type Secrets map[string]string
 // SecretsPath is where one plugin's keys live. The name is the installed
 // package name, which is also what the runtime receives as its identity.
 func SecretsPath(reasonixHome, name string) string {
-	return filepath.Join(reasonixHome, "plugin-secrets", filepath.Base(strings.TrimSpace(name))+".json")
+	return filepath.Join(reasonixHome, config.PluginSecretsDirName, filepath.Base(strings.TrimSpace(name))+".json")
 }
 
 // ValidateSecretKey accepts the names that can become an environment variable
@@ -86,28 +88,51 @@ func LoadSecrets(reasonixHome, name string) (Secrets, error) {
 	return out, nil
 }
 
-// SetSecret writes one key. The whole file is rewritten under an atomic
-// rename, so a crash mid-write leaves the previous set intact.
+var secretMutationMu sync.Mutex
+
+// SetSecret writes one key atomically.
 func SetSecret(reasonixHome, name, key, value string) error {
-	if err := ValidateSecretKey(key); err != nil {
-		return err
-	}
 	if err := ValidateSecretValue(value); err != nil {
 		return err
+	}
+	return SetSecrets(reasonixHome, name, Secrets{key: value})
+}
+
+// SetSecrets validates the whole batch before one atomic write. Blank values
+// preserve existing credentials, allowing a page to update without reading them.
+func SetSecrets(reasonixHome, name string, values Secrets) error {
+	secretMutationMu.Lock()
+	defer secretMutationMu.Unlock()
+	for key, value := range values {
+		if err := ValidateSecretKey(key); err != nil {
+			return err
+		}
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		if err := ValidateSecretValue(value); err != nil {
+			return err
+		}
 	}
 	secrets, err := LoadSecrets(reasonixHome, name)
 	if err != nil {
 		return err
 	}
-	if _, exists := secrets[key]; !exists && len(secrets) >= MaxSecretKeys {
-		return fmt.Errorf("plugin %q already holds %d keys; delete one before adding %q", name, MaxSecretKeys, key)
+	for key, value := range values {
+		if strings.TrimSpace(value) != "" {
+			secrets[key] = value
+		}
 	}
-	secrets[key] = value
+	if len(secrets) > MaxSecretKeys {
+		return errors.New("already holds too many plugin secret keys")
+	}
 	return saveSecrets(reasonixHome, name, secrets)
 }
 
 // DeleteSecret removes one key, reporting whether it existed.
 func DeleteSecret(reasonixHome, name, key string) (bool, error) {
+	secretMutationMu.Lock()
+	defer secretMutationMu.Unlock()
 	secrets, err := LoadSecrets(reasonixHome, name)
 	if err != nil {
 		return false, err
@@ -117,7 +142,7 @@ func DeleteSecret(reasonixHome, name, key string) (bool, error) {
 	}
 	delete(secrets, key)
 	if len(secrets) == 0 {
-		return true, DeleteAllSecrets(reasonixHome, name)
+		return true, deleteAllSecrets(reasonixHome, name)
 	}
 	return true, saveSecrets(reasonixHome, name, secrets)
 }
@@ -125,6 +150,12 @@ func DeleteSecret(reasonixHome, name, key string) (bool, error) {
 // DeleteAllSecrets removes every key of one plugin. Uninstall calls it; a
 // disable does not, because disabling keeps the plugin's data.
 func DeleteAllSecrets(reasonixHome, name string) error {
+	secretMutationMu.Lock()
+	defer secretMutationMu.Unlock()
+	return deleteAllSecrets(reasonixHome, name)
+}
+
+func deleteAllSecrets(reasonixHome, name string) error {
 	err := os.Remove(SecretsPath(reasonixHome, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

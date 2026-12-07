@@ -29,6 +29,8 @@ func (s *Server) registerPluginRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /plugins/{name}", s.removePlugin)
 	mux.HandleFunc("GET /plugins/{name}/export", s.exportPlugin)
 	mux.HandleFunc("POST /plugins/{name}/rpc", s.pluginRPC)
+	mux.HandleFunc("GET /plugins/{name}/secrets", s.pluginSecrets)
+	mux.HandleFunc("POST /plugins/{name}/secrets", s.pluginSecrets)
 }
 
 type pluginView struct {
@@ -368,6 +370,14 @@ func (s *Server) answerInstallSource(ctx context.Context, w http.ResponseWriter,
 	if mayWrite && jsonTrue(fields["applied"]) {
 		if err := s.reloadExtensions(ctx); err != nil {
 			fields["reloadError"], _ = json.Marshal(err.Error())
+		}
+		// Uninstall removes the registry pointer before the runtime reload, so
+		// the package tree could not be deleted while the plugin's executable was
+		// still running. Now that the reload has stopped it, retry the cleanup.
+		if body["op"] == "uninstall" {
+			if name, _ := body["name"].(string); name != "" {
+				installsource.CleanupPluginDirs(config.ReasonixHomeDir(), name)
+			}
 		}
 	}
 	writeJSON(w, fields)

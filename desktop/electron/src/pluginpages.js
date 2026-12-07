@@ -1,11 +1,12 @@
 "use strict";
 const fs = require("node:fs/promises");
-const { existsSync } = require("node:fs");
+const { existsSync, statSync } = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { WebContentsView, protocol, session } = require("electron");
 const { PLUGIN_SCHEME, PAGE_CSP, pluginRoot, pluginOrigin, resolveEntry } = require("./pluginpagepath");
 const { runtimeBase } = require("./runtimebase");
+const { externalTarget } = require("./links");
 
 // A plugin page is a whole document, not a card: it gets its own process, its
 // own session partition, and its own origin. The host never hands it a token
@@ -24,6 +25,18 @@ function registerPluginScheme() {
 // pluginHome is where installed plugins live. It follows the kernel's own home
 // resolution: an explicit REASONIX_HOME wins, Windows reads the roaming profile,
 // and other systems keep the dotfile directory.
+function tapdDownloadURL(raw) {
+  try {
+    const parsed = new URL(String(raw || ""));
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    const host = parsed.hostname.toLowerCase();
+    const tapd = host === "tapd.cn" || host.endsWith(".tapd.cn") || host.endsWith(".tapd.oa.com") || host.endsWith(".tapd.tencent.com");
+    return tapd ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function pluginHome() {
   const fromEnv = (process.env.REASONIX_HOME || "").trim();
   if (fromEnv) return fromEnv;
@@ -35,9 +48,9 @@ function pluginHome() {
   return path.join(os.homedir(), ".reasonix");
 }
 
-function installPluginPages({ ipcMain, fromWindow, rpc }) {
+function installPluginPages({ ipcMain, fromWindow, rpc, secrets, download, browserOpen }) {
   protocol.handle(PLUGIN_SCHEME, (request) => servePage(request));
-  const pages = new PluginPages({ fromWindow, rpc });
+  const pages = new PluginPages({ fromWindow, rpc, secrets, download, browserOpen });
   ipcMain.handle("plugin-page:open", (event, plugin, entry, runtime) => pages.open(fromWindow(event), plugin, entry, runtime));
   ipcMain.handle("plugin-page:show", (event, id, rect) => pages.show(fromWindow(event), id, rect));
   ipcMain.handle("plugin-page:hide", (event, id) => pages.hide(fromWindow(event), id));
@@ -45,6 +58,9 @@ function installPluginPages({ ipcMain, fromWindow, rpc }) {
   // The page names a method on its own runtime; which plugin that is comes
   // from the sender, never from the page's own arguments.
   ipcMain.handle("plugin-page:rpc", (event, method, args) => pages.call(event.sender.id, method, args));
+  ipcMain.handle("plugin-page:secrets", (event, operation, values) => pages.credentials(event.sender.id, operation, values));
+  ipcMain.handle("plugin-page:download", (event, url, filename) => pages.download(event, url, filename));
+  ipcMain.handle("plugin-page:open-browser", (event, url) => pages.openBrowser(event, url));
   return pages;
 }
 
@@ -78,7 +94,10 @@ async function servePage(request) {
 }
 
 class PluginPages {
-  constructor({ fromWindow, rpc }) {
+  constructor({ fromWindow, rpc, secrets, download, browserOpen }) {
+    this.secrets = secrets;
+    this.saveDownload = download;
+    this.browserOpen = browserOpen;
     this.fromWindow = fromWindow;
     this.rpc = rpc || (async () => {
       throw new Error("this host has no plugin broker");
@@ -105,6 +124,8 @@ class PluginPages {
     // A view over a page the host cannot read is a white rectangle with no way
     // to say why. Answer no handle so the pane can show its own error.
     if (resolved.status !== 200 || !existsSync(resolved.path)) return "";
+    const stamp = Math.trunc(statSync(resolved.path).mtimeMs);
+    const loaded = `${target}${target.includes("?") ? "&" : "?"}v=${stamp}`;
     // protocol.handle on the default session does not serve a WebContentsView
     // in its own partition; the handler must live on that partition's session.
     const pageSession = session.fromPartition(PARTITION_PREFIX + plugin);
@@ -155,7 +176,7 @@ class PluginPages {
     });
     win.contentView.addChildView(view);
     view.setVisible(false);
-    contents.loadURL(target).catch((err) => {
+    contents.loadURL(loaded).catch((err) => {
       report(err && err.message ? err.message : "页面加载失败");
     });
     return id;
@@ -198,6 +219,35 @@ class PluginPages {
   // call answers one page's broker call, addressed to the runtime of the pane
   // that opened it. A sender the host did not create has no plugin, and
   // therefore no runtime to reach.
+  async credentials(contentsId, operation, values) {
+    const page = this.byContents.get(contentsId);
+    if (!page || !this.secrets || !["status", "save"].includes(operation)) throw new Error("无法访问插件配置");
+    if (operation === "save" && (!values || typeof values !== "object" || Array.isArray(values) || Object.keys(values).length > 16 ||
+      !Object.entries(values).every(([k, v]) => /^[A-Z][A-Z0-9_]{0,63}$/.test(k) && typeof v === "string" && Buffer.byteLength(v) <= 8192))) throw new Error("配置格式无效");
+    try { return await this.secrets(page.plugin, operation, values, page.runtime); }
+    catch { throw new Error("无法读取或保存插件配置，请检查宿主版本与插件权限"); }
+  }
+
+  async download(event, url, filename) {
+    const page = this.byContents.get(event.sender.id);
+    if (!page || !this.saveDownload) throw new Error("无法下载附件");
+    const link = tapdDownloadURL(url);
+    if (!link) throw new Error("附件下载链接无效");
+    const name = String(filename || "附件").replace(/[\\/:*?"<>|]/g, "_").slice(0, 180) || "附件";
+    return this.saveDownload(event, link, name);
+  }
+
+  // openBrowser is the page's only way to ask for navigation outside its own
+  // origin. The sender must be a view this host created, and the URL goes
+  // through the same http(s)-only check as every other platform link opener.
+  async openBrowser(event, raw) {
+    const page = this.byContents.get(event && event.sender && event.sender.id);
+    if (!page || !this.browserOpen) throw new Error("无法打开链接");
+    const link = externalTarget(raw);
+    if (!link) throw new Error("链接无效");
+    return this.browserOpen(event, link);
+  }
+
   async call(contentsId, method, args) {
     const page = this.byContents.get(contentsId);
     if (!page) throw new Error("this page is not served by the host");
@@ -213,4 +263,4 @@ class PluginPages {
   }
 }
 
-module.exports = { registerPluginScheme, installPluginPages, servePage, PluginPages, pluginHome, runtimeBase };
+module.exports = { registerPluginScheme, installPluginPages, servePage, PluginPages, pluginHome, runtimeBase, tapdDownloadURL };

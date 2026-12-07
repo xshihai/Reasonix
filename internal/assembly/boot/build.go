@@ -196,6 +196,9 @@ func (b *builder) load() error {
 		b.stderr = os.Stderr
 	}
 	b.root, b.roots = resolveWorkspaceRoot(opts.WorkspaceRoot), opts.roots()
+	if err := preparePluginSecretsDirectory(b.roots); err != nil {
+		return err
+	}
 	if opts.Observe != nil {
 		if err := checkObserveRoot(b.root); err != nil {
 			return err
