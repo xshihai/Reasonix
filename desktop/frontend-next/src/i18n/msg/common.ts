@@ -56,6 +56,7 @@ export const COMMON: Messages = {
   "common.delete_name": { zh: "删除「{name}」？", en: "Delete “{name}”?" },
   "common.delete_session": { zh: "删除会话", en: "Delete session" },
   "common.deletes_it_together_with_its": { zh: "连同其记录一并删除", en: "Deletes it together with its record" },
+  "common.deny": { zh: "拒绝", en: "Deny" },
   "common.disable_name": { zh: "关闭 {name}", en: "Disable {name}" },
   "common.done": { zh: "完成", en: "Done" },
   "common.done_2": { zh: "已完成", en: "Done" },

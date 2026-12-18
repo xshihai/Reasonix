@@ -459,6 +459,15 @@ func bindExtensionUI(hub *uihub.Hub, mgr *sidecar.Manager, warn func(string)) {
 		}
 		return nil
 	})
+	// Opening a page that a deferred package declared starts that package. A
+	// plugin already live takes the cheap path and never re-reads install state.
+	hub.SetEnsurer(func(ctx context.Context, pluginID string) error {
+		if client := mgr.Client(pluginID); client != nil && !client.Exited() {
+			return nil
+		}
+		_, err := mgr.EnsureReady(ctx, pluginID)
+		return err
+	})
 	clients := mgr.Clients()
 	keep := make([]string, 0, len(clients))
 	for _, client := range clients {
@@ -476,6 +485,19 @@ func bindExtensionUI(hub *uihub.Hub, mgr *sidecar.Manager, warn func(string)) {
 			if err := hub.DeclarePages(client.PluginID(), decls); err != nil {
 				warn(fmt.Sprintf("%s: extension pages not declared: %v", client.PluginID(), err))
 			}
+		}
+	}
+	// A deferred package has no client, but its manifest still names a page: the
+	// card renders from install state and opening it starts the process. Keeping
+	// the plugin also stops RetainPages dropping the declaration as ownerless.
+	for _, deferred := range mgr.DeferredPages() {
+		keep = append(keep, deferred.PluginID)
+		decls := make([]uihub.PageDecl, 0, len(deferred.Pages))
+		for _, page := range deferred.Pages {
+			decls = append(decls, uihub.PageDecl{ID: page.ID, Title: page.Title, Entry: page.Entry, Icon: strings.TrimSpace(page.Icon)})
+		}
+		if err := hub.DeclarePages(deferred.PluginID, decls); err != nil {
+			warn(fmt.Sprintf("%s: extension pages not declared: %v", deferred.PluginID, err))
 		}
 	}
 	hub.RetainPages(keep)

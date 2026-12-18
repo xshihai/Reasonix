@@ -28,7 +28,7 @@ func (m *Manager) ValidateLiveStartup() error {
 	}
 	current := map[string]string{}
 	for _, p := range packages {
-		if !toolOnlyPackage(p) {
+		if !deferOnDemand(p) {
 			current[p.Installed.Name] = livePackageKey(p)
 		}
 	}

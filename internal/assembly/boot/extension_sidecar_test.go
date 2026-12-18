@@ -417,6 +417,65 @@ func TestBootStartsExtensionSidecar(t *testing.T) {
 	}
 }
 
+func TestBootWebSurfacePageStartsOnOpenAndRetiresOnClose(t *testing.T) {
+	res := bootWithFakePlugin(t, "boardplugin", map[string]any{
+		"capabilities": []string{"ui", "secrets"},
+		"rpc":          []string{"board.stories"},
+		"ui": map[string]any{
+			"surfaces": []map[string]any{
+				{"id": "board", "title": "Board", "placement": "workbench", "render": "web", "entry": "web/index.html"},
+			},
+		},
+	})
+	// A page-only runtime is not a live process: opening the conversation must
+	// not start it, but its card is installed state and shows from the manifest.
+	if res.Extensions.Client("boardplugin") != nil {
+		t.Fatal("a page-only runtime started before its page was opened")
+	}
+	catalog := res.Controller.ExtensionPages()
+	if len(catalog) != 1 || catalog[0].PluginID != "boardplugin" || catalog[0].SurfaceID != "board" {
+		t.Fatalf("deferred page missing from the catalog: %+v", catalog)
+	}
+	// Opening the card is what brings the runtime up.
+	if err := res.Controller.OpenExtensionPage("boardplugin", "board"); err != nil {
+		t.Fatalf("OpenExtensionPage: %v", err)
+	}
+	client := res.Extensions.Client("boardplugin")
+	if client == nil {
+		t.Fatal("opening the page did not start its runtime")
+	}
+	if client.Exited() {
+		t.Fatal("web-surface sidecar exited before teardown")
+	}
+	res.Controller.Close()
+	waitForCond(t, "web-surface sidecar exit", 10*time.Second, client.Exited)
+	if !res.Runtime.Closed() {
+		t.Fatal("runtime set was not closed by controller teardown")
+	}
+}
+
+func TestBootOpeningLivePageKeepsItsRuntime(t *testing.T) {
+	// A provider claim keeps this runtime eager, so its page is already served.
+	res := bootWithFakePlugin(t, "live-page", map[string]any{
+		"capabilities": []string{"ui", "providers"},
+		"ui": map[string]any{
+			"surfaces": []map[string]any{
+				{"id": "board", "title": "Board", "placement": "workbench", "render": "web", "entry": "web/index.html"},
+			},
+		},
+	})
+	before := res.Extensions.Client("live-page")
+	if before == nil {
+		t.Fatal("a runtime claiming a provider was not started at boot")
+	}
+	if err := res.Controller.OpenExtensionPage("live-page", "board"); err != nil {
+		t.Fatalf("OpenExtensionPage: %v", err)
+	}
+	if after := res.Extensions.Client("live-page"); after != before {
+		t.Fatal("opening a live page replaced its running runtime")
+	}
+}
+
 func TestBootExtensionStrategyClaimInSnapshot(t *testing.T) {
 	res := bootWithFakePlugin(t, "claimer", map[string]any{
 		"replaces": []string{"compaction"},

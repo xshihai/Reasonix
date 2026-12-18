@@ -289,6 +289,7 @@ const SAID: Record<string, string> = {
   "browser.engine_missing": "kernel.no_usable_browser_was_found",
   "browser.engine_failed": "kernel.the_built_in_browser_could",
   "browser.profile_busy": "kernel.another_browser_is_using_the",
+  "browser.unavailable": "kernel.this_conversation_has_no",
   "notifications.rejected": "kernel.the_notification_settings_could_not",
   "editor.not_installed": "kernel.no_editor_such_as_vs",
   "editor.launch_failed": "kernel.the_editor_could_not_be",

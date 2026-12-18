@@ -2,10 +2,12 @@ package serve
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"reasonix/internal/platform/browser"
+	"reasonix/internal/session/control"
 )
 
 // browserOpen opens a page in the session's browser. The window's own tabs and
@@ -27,6 +29,13 @@ func (s *Server) browserOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	tab, err := s.ctl().BrowserOpen(r.Context(), body.URL, body.Tab, body.NewTab)
 	if err != nil {
+		// No browser at all is a different answer from a browser that will not
+		// start: nothing here can open the page, and no tab was left behind, so
+		// the caller must not read it as a failed navigation it could retry.
+		if errors.Is(err, control.ErrBrowserUnavailable) {
+			refuse(w, http.StatusNotFound, "browser.unavailable", err.Error(), map[string]any{"url": body.URL})
+			return
+		}
 		params := map[string]any{"url": body.URL, "error": err.Error()}
 		if tab.ID != "" {
 			params["tab"] = tab.ID

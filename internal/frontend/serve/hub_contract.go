@@ -17,4 +17,8 @@ type RuntimeView struct {
 	SessionPath      string              `json:"sessionPath,omitempty"`
 	Host             string              `json:"host,omitempty"`
 	ReadOnly         bool                `json:"readOnly,omitempty"`
+	// How many workbench tabs this pane's kernel holds: the shared browser's
+	// tabs and the plugin pages. Absent from a kernel that predates it, which
+	// is not the same answer as none open.
+	Surfaces int `json:"surfaces,omitempty"`
 }

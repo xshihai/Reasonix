@@ -693,6 +693,7 @@ export const KERNEL: Messages = {
   "kernel.this_computer_is_not_registered": { zh: "这台电脑还没有登记到账号：先登录账号并打开远程访问", en: "This computer is not registered with an account yet: sign in and turn on remote access first" },
   "kernel.this_connection_does_not_support": { zh: "该连接不支持流式传输", en: "This connection does not support streaming" },
   "kernel.this_connection_has_no_variable": { zh: "该连接没有可存放密钥的变量，请先在配置中为它指定 api_key_env", en: "This connection has no variable to store a key in — set its api_key_env in the configuration first" },
+  "kernel.this_conversation_has_no": { zh: "这个会话没有可用的内置浏览器，打不开这个网页。请在有工作区的窗口里使用，或在配置里用 [browser] executable 指定浏览器路径。", en: "This conversation has no built-in browser to open the page in. Use a window with a workspace, or set [browser] executable in the config." },
   "kernel.this_conversation_has_started_or": { zh: "会话已开始或正在工作，不能切换组合", en: "This conversation has started or is busy; its composition cannot be changed." },
   "kernel.this_conversation_is_open_in": { zh: "该会话正在窗口里打开，先关闭它再移动", en: "This conversation is open in a window; close it before moving it" },
   "kernel.this_conversation_is_running_stop": { zh: "该会话正在运行，停止后再删除", en: "This conversation is running. Stop it before deleting it" },

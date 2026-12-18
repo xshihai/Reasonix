@@ -7,6 +7,7 @@ import { pinToViewport } from "./place";
 import { useMarker } from "./marker";
 import { useDismiss } from "./dismiss";
 import { PeerThreadMark } from "./peerthreads";
+import { WorkbenchCount } from "./WorkbenchCount";
 
 export interface TabView {
   rt: RuntimeView;
@@ -178,7 +179,10 @@ export function PaneTabs({ tabs, active, showRoot, onFocus, onClose, onRename }:
                 }
               }} />
           ) : (
-            <span className="ptab-nm">{title}</span>
+            <>
+              <WorkbenchCount n={rt.surfaces} />
+              <span className="ptab-nm">{title}</span>
+            </>
           )}
           {showRoot && <span className="ptab-ws">{rt.name}</span>}
           {/* Which machine is running this. Panes from two hosts sit side by

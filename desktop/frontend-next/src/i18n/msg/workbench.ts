@@ -6,6 +6,13 @@ export const WORKBENCH: Messages = {
   "workbench.add_to_conversation": { zh: "加入对话", en: "Add to conversation" },
   "workbench.added_lines_contain_values_shaped": { zh: "新增的内容里有形似密钥的值", en: "Added lines contain values shaped like credentials" },
   "workbench.address": { zh: "网址", en: "Address" },
+  // A page asking to hand a custom scheme to a local application. "Always" is
+  // per-scheme and applies to every page, so the card says that plainly.
+  "workbench.a_page_wants_to_open": { zh: "这个页面想用 {scheme} 打开一个本机应用", en: "A page wants to open a local app with {scheme}" },
+  "workbench.the_page_at_source": { zh: "来源：{source}", en: "From: {source}" },
+  "workbench.always_allow_widens": { zh: "选择「总是允许」后，任何页面唤起 {scheme} 都不再询问。", en: "Choosing 'Always' lets any page invoke {scheme} without asking again." },
+  "workbench.open_just_once": { zh: "仅这一次", en: "Just once" },
+  "workbench.always_allow_scheme": { zh: "总是允许 {scheme}", en: "Always allow {scheme}" },
   "workbench.back": { zh: "后退", en: "Back" },
   "workbench.both_its_staged_part_and": { zh: "它已暂存的部分和还没暂存的部分都会丢弃。", en: "Both its staged part and its unstaged part are discarded." },
   "workbench.browser": { zh: "浏览器", en: "Browser" },

@@ -32,6 +32,11 @@ export interface RuntimeView {
   // write lease for. It reads and scrolls like any other; what it cannot do is
   // add to it.
   readOnly?: boolean;
+  // How many workbench tabs this pane's kernel holds. It counts what a kernel
+  // can answer for a pane nobody is looking at — the shared browser's tabs and
+  // the plugin pages — and not what only a window keeps: a file, a terminal.
+  // Absent from a kernel that predates it, which is not the same as none open.
+  surfaces?: number;
 }
 
 export interface TreeSession {

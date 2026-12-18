@@ -48,7 +48,9 @@ function installElectronStub() {
     emit(name, ...args) {
       this.handlers.get(name)?.(...args);
     }
-    setWindowOpenHandler() {}
+    setWindowOpenHandler(fn) {
+      this.windowOpen = fn;
+    }
     loadURL(url) {
       this.loaded = url;
       return Promise.resolve();
@@ -277,4 +279,65 @@ test("plugin page links reach the built-in browser only after validation", async
   assert.deepEqual(seen, ["https://www.tapd.cn/123"]);
   await assert.rejects(pages.openBrowser(event, "javascript:alert(1)"));
   await assert.rejects(pages.openBrowser({ sender: { id: -1 } }, "https://www.tapd.cn/123"));
+});
+
+test("a link past the page's own origin goes to the built-in browser, not into a dead end", async () => {
+  installElectronStub();
+  const { PluginPages } = require("../src/pluginpages.js");
+  const seen = [];
+  const messages = [];
+  const pages = new PluginPages({ fromWindow: () => null, rpc: async () => null,
+    browserOpen: async (_event, url) => { seen.push(url); return { id: "tab-1" }; } });
+  const id = pages.open(window(messages), "tapd", "index.html");
+  const view = pages.pages.get(id).view;
+  const contents = view.webContents;
+  const nav = contents.handlers.get("will-navigate");
+  const redir = contents.handlers.get("will-redirect");
+  let prevented = 0;
+  const event = { preventDefault: () => prevented++ };
+
+  // Inside its own origin the page still moves itself: nothing is prevented and
+  // nothing is handed to the browser.
+  nav(event, "reasonix-plugin://tapd/other.html");
+  assert.deepEqual(seen, [], "a link inside the page's own origin is no handoff");
+  assert.equal(prevented, 0);
+
+  nav(event, "https://www.tapd.cn/123");
+  assert.equal(prevented, 1, "the in-window navigation is stopped before it goes anywhere");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(seen, ["https://www.tapd.cn/123"], "the link lands in the built-in browser");
+
+  redir(event, "https://other.example/x");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(seen, ["https://www.tapd.cn/123", "https://other.example/x"]);
+
+  // A scheme that is no page is refused rather than silently opened. The refusal
+  // reaches the window as a passing notice, never as a page load failure: a load
+  // failure would cover a working page with an error panel because one of its
+  // links was not a page.
+  nav(event, "javascript:alert(1)");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(seen.length, 2, "a non-http link never reaches the browser");
+  assert.ok(!messages.some(([ch]) => ch === "plugin-page:load-state"), "a refused link is not a page load failure");
+  const notices = messages.filter(([ch]) => ch === "plugin-page:notice");
+  assert.equal(notices.length, 1, "the refused link is reported once, as a notice");
+  assert.equal(notices[0][1].code, "browser.open_failed");
+  assert.ok(notices[0][1].message, "the notice says why");
+});
+
+test("a popup past the origin reaches the browser, one inside it does not", async () => {
+  installElectronStub();
+  const { PluginPages } = require("../src/pluginpages.js");
+  const seen = [];
+  const pages = new PluginPages({ fromWindow: () => null, rpc: async () => null,
+    browserOpen: async (_event, url) => { seen.push(url); return { id: "tab-1" }; } });
+  const id = pages.open(window(), "tapd", "index.html");
+  const contents = pages.pages.get(id).view.webContents;
+
+  assert.deepEqual(contents.windowOpen({ url: "https://www.tapd.cn/issue/9" }), { action: "deny" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(seen, ["https://www.tapd.cn/issue/9"]);
+  assert.deepEqual(contents.windowOpen({ url: "reasonix-plugin://tapd/inner.html" }), { action: "deny" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(seen.length, 1, "a popup inside the page's own origin opens nothing");
 });

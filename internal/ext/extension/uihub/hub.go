@@ -49,6 +49,12 @@ type ActionClient interface {
 // the plugin has no running sidecar in this generation.
 type ClientResolver func(pluginID string) ActionClient
 
+// PluginEnsurer starts one plugin's runtime and waits until it can serve. A
+// declared page belongs to a package whose process may not be up yet; opening
+// the page is what brings it up, so the card is catalog state while the process
+// rides on the open.
+type PluginEnsurer func(ctx context.Context, pluginID string) error
+
 // HubRequest is one blocking prompt translated from a host/ui/request call,
 // ready for the host's Ask machinery. Every user-visible string is already
 // credential-redacted.
@@ -80,6 +86,9 @@ type Options struct {
 	Request    RequestFunc
 	Warn       func(string)
 	Resolve    ClientResolver
+	// Ensure brings a plugin's runtime up when its page is opened; nil means
+	// every runtime is already live and an open never starts a process.
+	Ensure PluginEnsurer
 	// Session serves the extensions that declared the session capability; nil
 	// answers every such call as unavailable.
 	Session SessionAccess
@@ -132,6 +141,7 @@ type Hub struct {
 	warn       func(string)
 	session    SessionAccess
 	resolve    ClientResolver
+	ensure     PluginEnsurer
 	known      map[string]bool
 	crashed    map[string]bool
 	surfaces   map[string]surfaceRecord
@@ -154,6 +164,7 @@ func New(opts Options) *Hub {
 		requestFn:  opts.Request,
 		warn:       opts.Warn,
 		resolve:    opts.Resolve,
+		ensure:     opts.Ensure,
 		session:    opts.Session,
 		known:      map[string]bool{},
 		crashed:    map[string]bool{},
@@ -199,6 +210,16 @@ func (h *Hub) SetResolver(r ClientResolver) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.resolve = r
+}
+
+// SetEnsurer installs the on-demand start hook once the sidecar manager exists,
+// alongside SetResolver. A page open runs it before recording the open, so a
+// plugin whose process was deferred comes up exactly when the user opens its
+// card. Nil keeps the all-live behavior: an open never starts a process.
+func (h *Hub) SetEnsurer(e PluginEnsurer) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.ensure = e
 }
 
 // HandlerFor returns the UIHandler binding the sidecar manager installs on
@@ -493,6 +514,18 @@ func (h *Hub) OpenPage(pluginID, surfaceID, sessionID string) error {
 		h.mu.Unlock()
 		return ErrPageUnknown
 	}
+	ensure := h.ensure
+	warn := h.warn
+	h.mu.Unlock()
+	// A deferred package's page has no process yet; opening the card starts it.
+	// The web assets render regardless, so a failed start does not close the
+	// door — the broker calls report the interruption — but it must be heard.
+	if ensure != nil {
+		if err := ensure(context.Background(), pluginID); err != nil && warn != nil {
+			warn(pluginID + ": page opened but its runtime did not start: " + err.Error())
+		}
+	}
+	h.mu.Lock()
 	h.opened[pluginID+"\x00"+surfaceID] = true
 	payload := h.declaredPageLocked(pluginID, page)
 	h.mu.Unlock()

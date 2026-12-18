@@ -86,6 +86,12 @@ func treeWrite(path string) bool {
 	case "/new", "/resume", "/fork", "/rewind", "/summarize", "/delete-session", "/workspace":
 		return true
 	}
+	// A workbench tab changes what a sidebar row counts, so every row is rebuilt
+	// from /runtimes rather than only the pane that opened it.
+	switch path {
+	case "/browser/open", "/browser/close", "/extensions/pages/open", "/extensions/pages/close":
+		return true
+	}
 	return false
 }
 

@@ -514,6 +514,7 @@ func (rt *Runtime) view() RuntimeView {
 		Name:             fileutil.RootName(ctrl.WorkspaceRoot()),
 		SessionPath:      ctrl.SessionPath(),
 		ReadOnly:         !rt.writable(),
+		Surfaces:         len(ctrl.BrowserTabs()) + len(ctrl.ExtensionSurfaces()),
 	}
 }
 

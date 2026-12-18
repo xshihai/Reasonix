@@ -637,7 +637,7 @@ func (c *Controller) BrowserTabs() []browser.TabInfo {
 // be a page neither could hand the other, and one that refuses framing.
 func (c *Controller) BrowserOpen(ctx context.Context, rawURL, tabID string, newTab bool) (browser.TabInfo, error) {
 	if c == nil || c.browser == nil {
-		return browser.TabInfo{}, errors.New("this session has no browser")
+		return browser.TabInfo{}, ErrBrowserUnavailable
 	}
 	if !newTab {
 		return c.browser.Visit(ctx, rawURL, tabID, newTab)

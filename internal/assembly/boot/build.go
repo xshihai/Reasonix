@@ -78,30 +78,31 @@ type builder struct {
 // toolStage is everything the registry was built from, which the controller
 // and the extension snapshot both read.
 type toolStage struct {
-	reg         *tool.Registry
-	env         toolEnvironment
-	host        *plugin.Host
-	specOptions pluginspec.Options
-	mcp         mcpSpecPlan
-	configSpecs []plugin.Spec
-	lsp         *lsp.Manager
-	browser     *browser.Session
-	peerLink    *tool.PeerLink
-	subagents   *delegation.SubagentStore
-	settingLink *tool.SettingsLink
-	peerTools   func(enabled, dispatch bool)
-	maxSteps    int
-	policy      permission.Policy
-	gate        *control.SharedHeadlessGate
-	hooks       []hook.ResolvedHook
-	hookRunner  *hook.Runner
-	roles       roleWiring
-	sub         subagentConfig
-	runner      *delegation.Runner
-	skillRun    *skillSubagents
-	runners     skillRunners
-	cmds        []command.Command
-	caps        *capabilitySurface
+	reg            *tool.Registry
+	env            toolEnvironment
+	host           *plugin.Host
+	specOptions    pluginspec.Options
+	mcp            mcpSpecPlan
+	configSpecs    []plugin.Spec
+	lsp            *lsp.Manager
+	browser        *browser.Session
+	browserOffered bool
+	peerLink       *tool.PeerLink
+	subagents      *delegation.SubagentStore
+	settingLink    *tool.SettingsLink
+	peerTools      func(enabled, dispatch bool)
+	maxSteps       int
+	policy         permission.Policy
+	gate           *control.SharedHeadlessGate
+	hooks          []hook.ResolvedHook
+	hookRunner     *hook.Runner
+	roles          roleWiring
+	sub            subagentConfig
+	runner         *delegation.Runner
+	skillRun       *skillSubagents
+	runners        skillRunners
+	cmds           []command.Command
+	caps           *capabilitySurface
 	// mcpSchemaKnown names the configured servers whose tools were known at
 	// registration, the only ones an always-load can show this session.
 	mcpSchemaKnown map[string]bool
@@ -384,7 +385,7 @@ func (b *builder) wireTools() error {
 	if err := b.wireMCP(); err != nil {
 		return err
 	}
-	t.browser = bindMachineTools(t.reg, cfg, root, opts.BrowserSession, opts.ComputerDriver)
+	t.browser, t.browserOffered = bindMachineTools(t.reg, cfg, root, opts.BrowserSession, opts.ComputerDriver)
 	b.timer.mark("mcp")
 
 	t.maxSteps = max(opts.MaxSteps, 0)
@@ -522,7 +523,7 @@ func (b *builder) executor() *agent.Agent {
 		// Reserving writes at the executor entry covers every writer, late MCP
 		// adds included, without wrapping tool schemas.
 		WriteScheduler:     t.sub.scheduler,
-		WriteWorkspaceRoot: b.root, ExtraWorkspaceRoots: b.workspaceExtraRoots(), WorkspaceScanLimit: b.opts.WorkspaceScanLimit, WorkspaceVCS: b.prompt.workspaceVCS, WorkspaceUnversioned: b.prompt.workspaceVCS == "", RenderRoot: renderRoot(t.browser, entry, b.root),
+		WriteWorkspaceRoot: b.root, ExtraWorkspaceRoots: b.workspaceExtraRoots(), WorkspaceScanLimit: b.opts.WorkspaceScanLimit, WorkspaceVCS: b.prompt.workspaceVCS, WorkspaceUnversioned: b.prompt.workspaceVCS == "", RenderRoot: renderRoot(t.browser, t.browserOffered, entry, b.root),
 		ProjectChecks: b.prompt.projectChecks, ProjectSensitivePaths: b.prompt.sensitivePaths,
 		AgentPreset:       b.model.preset,
 		DeliveryProfile:   b.model.delivery,

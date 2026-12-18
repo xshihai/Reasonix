@@ -1,0 +1,514 @@
+{
+  "apiVersion": "reasonix.io/plugin/v2",
+  "name": "cocos-project",
+  "version": "0.2.0",
+  "description": "不打开 Cocos Creator，直接读写项目里的 .scene / .prefab / .anim / .mtl / .meta：节点与组件编辑、脚本 CID 解析、资源引用图、完整性校验、prefab 实例化/apply/revert、批量修改与场景生命周期。纯文件级操作，不加载引擎、不依赖编辑器进程。",
+  "runtime": {
+    "command": "${REASONIX_PLUGIN_ROOT}/bin/cocos-project",
+    "capabilities": ["tools"],
+    "tools": [
+      {
+        "name": "cocos_list",
+        "description": "列出项目 assets 下所有 .scene 和 .prefab 文件及大小。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "projectRoot": { "type": "string", "description": "Cocos 项目根目录；默认使用当前 Reasonix 会话的工作区" }
+          },
+          "additionalProperties": false
+        },
+        "readOnly": true
+      },
+      {
+        "name": "cocos_summary",
+        "description": "汇总一个 .scene 或 .prefab：元素数、节点数、组件类型统计、脚本类型解析、资源引用数。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "场景或预制体路径；相对路径按项目根解析" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file"],
+          "additionalProperties": false
+        },
+        "readOnly": true
+      },
+      {
+        "name": "cocos_nodes",
+        "description": "列出节点路径、激活状态和组件类型；verbose 把自定义脚本组件解析为类名/脚本路径，transform 返回局部与世界变换。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "场景或预制体路径" },
+            "depth": { "type": "integer", "description": "最大节点层级，默认不限" },
+            "verbose": { "type": "boolean", "description": "组件返回 {type, resolved}，resolved 含 className 与 script" },
+            "transform": { "type": "boolean", "description": "返回 position/rotation/scale 与 world 变换" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file"],
+          "additionalProperties": false
+        },
+        "readOnly": true
+      },
+      {
+        "name": "cocos_component_get",
+        "description": "读取某个节点的组件属性。component 支持类名、脚本路径或压缩 CID；省略时返回该节点全部组件。props 用逗号分隔的点路径只取需要的值。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "场景或预制体路径" },
+            "node": { "type": "string", "description": "节点路径，如 Canvas/Panel/Title" },
+            "component": { "type": "string", "description": "组件类名、脚本路径或压缩 CID；省略时返回全部组件" },
+            "props": { "type": "string", "description": "逗号分隔的属性点路径" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "node"],
+          "additionalProperties": false
+        },
+        "readOnly": true
+      },
+      {
+        "name": "cocos_component_set",
+        "description": "修改节点的组件属性。value 与 asset 二选一：asset 可传资源路径或 uuid，自动写成 {__uuid__} 引用。默认只预览不写盘；apply=true 才写入。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "场景或预制体路径" },
+            "node": { "type": "string", "description": "节点路径" },
+            "component": { "type": "string", "description": "组件类名、脚本路径或压缩 CID" },
+            "prop": { "type": "string", "description": "属性点路径，如 _color、res.effectAsset 或 _props.0.value" },
+            "value": { "description": "要写入的 JSON 值；与 asset 二选一" },
+            "asset": { "type": "string", "description": "资源路径或 uuid；写入 {__uuid__} 引用，与 value 二选一" },
+            "create": { "type": "boolean", "description": "允许创建不存在的属性路径；默认只能改已有属性" },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖；默认拒绝并发写" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "node", "component", "prop"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_asset_resolve",
+        "description": "解析资源引用：uuid/压缩 CID → 路径，或 path → uuid；支持 @子资源（如 SpriteFrame）。uuid 与 path 二选一。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "uuid": { "type": "string", "description": "资源 uuid 或压缩 CID，可带 @子资源 id" },
+            "path": { "type": "string", "description": "资源路径或带 @子资源的路径" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "additionalProperties": false
+        },
+        "readOnly": true
+      },
+      {
+        "name": "cocos_node_create",
+        "description": "创建节点。省略 parent 时挂到场景根或 prefab 根。默认只预览返回新节点路径；apply=true 才写盘。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "场景或预制体路径" },
+            "parent": { "type": "string", "description": "父节点路径；省略时挂到根" },
+            "name": { "type": "string", "description": "新节点名称" },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "name"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_node_delete",
+        "description": "删除节点及其子树、组件和预制体信息。默认只预览；apply=true 才写盘。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "场景或预制体路径" },
+            "node": { "type": "string", "description": "节点路径或 22 字符节点 _id" },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "node"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_node_update",
+        "description": "修改节点名称、激活状态、局部/世界变换、layer、mobility、父节点与兄弟顺序。reparent 默认保持世界变换。默认只预览；apply=true 才写盘。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "场景或预制体路径" },
+            "node": { "type": "string", "description": "节点路径或 22 字符节点 _id" },
+            "name": { "type": "string", "description": "新节点名称" },
+            "active": { "type": "boolean", "description": "激活状态" },
+            "position": {
+              "type": "object",
+              "description": "局部坐标",
+              "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" } },
+              "additionalProperties": false
+            },
+            "rotation": {
+              "type": "object",
+              "description": "局部欧拉角（度），同时写入 _euler 与四元数 _lrot",
+              "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" } },
+              "additionalProperties": false
+            },
+            "scale": {
+              "type": "object",
+              "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" } },
+              "additionalProperties": false
+            },
+            "layer": { "type": "integer", "description": "节点 layer 位掩码" },
+            "mobility": { "type": "integer", "description": "mobility 枚举值" },
+            "parent": { "type": "string", "description": "新父节点路径；用于 reparent" },
+            "siblingIndex": { "type": "integer", "description": "在父节点 _children 中的目标顺序" },
+            "keepWorldTransform": { "type": "boolean", "description": "reparent 时保持世界变换，默认 true" },
+            "worldPosition": {
+              "type": "object",
+              "description": "世界坐标",
+              "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" } },
+              "additionalProperties": false
+            },
+            "worldRotation": {
+              "type": "object",
+              "description": "世界欧拉角（度）",
+              "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" } },
+              "additionalProperties": false
+            },
+            "worldScale": {
+              "type": "object",
+              "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" } },
+              "additionalProperties": false
+            },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "node"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_component_add",
+        "description": "给节点添加组件。type 支持类名、脚本路径或 CID；脚本类名会先解析为场景中的压缩 CID。默认只预览；apply=true 才写盘。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "场景或预制体路径" },
+            "node": { "type": "string", "description": "节点路径或 22 字符节点 _id" },
+            "type": { "type": "string", "description": "组件类名、脚本路径或 CID，如 cc.UITransform、MyWidget" },
+            "properties": {
+              "type": "object",
+              "description": "组件初始属性；其余属性由引擎补默认值",
+              "additionalProperties": true
+            },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "node", "type"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_component_delete",
+        "description": "删除节点上的组件。component 支持类名、脚本路径或 CID。默认只预览；apply=true 才写盘。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "场景或预制体路径" },
+            "node": { "type": "string", "description": "节点路径或 22 字符节点 _id" },
+            "component": { "type": "string", "description": "组件类名、脚本路径或 CID" },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "node", "component"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_prefab_create",
+        "description": "把节点子树导出为独立 .prefab，并生成配套 .prefab.meta。out 为输出文件路径。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "源场景或预制体路径" },
+            "node": { "type": "string", "description": "要导出的节点路径或 _id" },
+            "out": { "type": "string", "description": "输出 .prefab 路径" },
+            "name": { "type": "string", "description": "预制体名称；默认取节点名" },
+            "force": { "type": "boolean", "description": "目标已存在时覆盖并先备份" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "node", "out"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_prefab_unpack",
+        "description": "解除节点的预制体实例绑定，使其成为普通节点。默认只预览；apply=true 才写盘。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "场景或预制体路径" },
+            "node": { "type": "string", "description": "预制体实例根节点路径或 _id" },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "node"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_script_index",
+        "description": "列出项目脚本的 CID、类名和路径；可按 class、cid 或 path 过滤。用于把场景里的压缩 CID 还原成可读组件名。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "class": { "type": "string", "description": "按 @ccclass 类名过滤" },
+            "cid": { "type": "string", "description": "按压缩 CID 过滤" },
+            "path": { "type": "string", "description": "按脚本路径过滤" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "additionalProperties": false
+        },
+        "readOnly": true
+      },
+      {
+        "name": "cocos_asset_refs",
+        "description": "查询资源被哪些场景/prefab 的哪个节点、组件属性引用；scope 可限定 scene 或 prefab。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "uuid": { "type": "string", "description": "资源 uuid 或压缩 CID，可带 @子资源 id" },
+            "path": { "type": "string", "description": "资源路径；与 uuid 二选一" },
+            "file": { "type": "string", "description": "只查这个场景/prefab 文件" },
+            "scope": { "type": "string", "enum": ["all", "scene", "prefab"], "description": "扫描范围，默认 all" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "additionalProperties": false
+        },
+        "readOnly": true
+      },
+      {
+        "name": "cocos_validate",
+        "description": "校验场景/prefab 的结构完整性：悬空 __id__、父子/组件不对称、重复 _id 与 fileId、缺失资源 uuid。file 省略时校验整个项目。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "单个场景/prefab；省略时校验整个项目" },
+            "strict": { "type": "boolean", "description": "有 warning 时也返回 ok=false" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "additionalProperties": false
+        },
+        "readOnly": true
+      },
+      {
+        "name": "cocos_asset_get",
+        "description": "读取任意 JSON 资产（.anim、.mtl、.json）的完整内容，或用 prop 点路径只取一个值。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "JSON 资产路径，如 .anim / .mtl / .json" },
+            "prop": { "type": "string", "description": "属性点路径，支持数组索引，如 0._props.0.value" }
+          },
+          "required": ["file"],
+          "additionalProperties": false
+        },
+        "readOnly": true
+      },
+      {
+        "name": "cocos_asset_set",
+        "description": "修改 .anim / .mtl / .json 资产的属性。默认只预览；apply=true 才写盘。create 允许新增属性路径。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "JSON 资产路径" },
+            "prop": { "type": "string", "description": "属性点路径，支持数组索引" },
+            "value": { "description": "要写入的 JSON 值" },
+            "create": { "type": "boolean", "description": "允许创建不存在的属性路径" },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "prop", "value"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_asset_replace",
+        "description": "在全项目场景/prefab 中把旧资源引用替换为新资源，保留 @子资源后缀。默认只预览；apply=true 才写盘。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "from": { "type": "string", "description": "旧资源 uuid 或路径" },
+            "to": { "type": "string", "description": "新资源 uuid 或路径" },
+            "scope": { "type": "string", "enum": ["all", "scene", "prefab"], "description": "扫描范围，默认 all" },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["from", "to"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_batch",
+        "description": "按顺序执行多个属性级操作（component_set、node_update、asset_set），返回每个文件的 diff；apply=true 时作为一个事务写盘。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ops": {
+              "type": "array",
+              "description": "操作数组；每个操作含 op、file 及对应字段",
+              "items": { "type": "object", "additionalProperties": true }
+            },
+            "maxChanges": { "type": "integer", "description": "每个文件返回的 diff 上限，默认 200" },
+            "stopOnError": { "type": "boolean", "description": "遇到失败立即停止，默认 true" },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["ops"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_diff",
+        "description": "比较两个 JSON 文件（场景、prefab、.anim、.mtl），返回 JSON Pointer 风格的逐路径差异。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "fileA": { "type": "string", "description": "基准文件" },
+            "fileB": { "type": "string", "description": "对比文件" },
+            "maxChanges": { "type": "integer", "description": "最大变更数，默认 500" }
+          },
+          "required": ["fileA", "fileB"],
+          "additionalProperties": false
+        },
+        "readOnly": true
+      },
+      {
+        "name": "cocos_scene_create",
+        "description": "创建新的 .scene 和配套 .meta。默认创建同名根节点；已存在时需 force。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "out": { "type": "string", "description": "输出 .scene 路径" },
+            "name": { "type": "string", "description": "场景名；默认取文件名" },
+            "layer": { "type": "integer", "description": "根节点 layer，默认 UI_2D" },
+            "force": { "type": "boolean", "description": "目标已存在时覆盖并先备份" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["out"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_scene_copy",
+        "description": "复制场景文件并生成新的 .meta uuid；可同时改场景名。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "from": { "type": "string", "description": "源 .scene 路径" },
+            "to": { "type": "string", "description": "目标 .scene 路径" },
+            "name": { "type": "string", "description": "新场景名；默认取目标文件名" },
+            "force": { "type": "boolean", "description": "目标已存在时覆盖并先备份" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["from", "to"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_scene_rename",
+        "description": "重命名场景文件与 .meta，保留资源 uuid；可选同步场景内部名称。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "from": { "type": "string", "description": "源 .scene 路径" },
+            "to": { "type": "string", "description": "目标 .scene 路径" },
+            "name": { "type": "string", "description": "同步后的场景名；默认取目标文件名" },
+            "force": { "type": "boolean", "description": "目标已存在时覆盖" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["from", "to"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_backups",
+        "description": "列出或恢复写操作备份。list 返回时间戳与文件；restore 按时间戳恢复全部文件或用 file 只恢复一个。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": { "type": "string", "enum": ["list", "restore"], "description": "默认 list" },
+            "backup": { "type": "string", "description": "备份时间戳或目录；restore 省略时用最新备份" },
+            "file": { "type": "string", "description": "只恢复这个文件" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_prefab_instantiate",
+        "description": "把 .prefab 实例化到场景或另一个 prefab。默认保留 prefab 绑定；unpacked=true 展开为普通节点。默认只预览。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "目标场景或预制体路径" },
+            "prefab": { "type": "string", "description": "源 .prefab 路径" },
+            "parent": { "type": "string", "description": "挂载父节点路径；省略时挂到根" },
+            "name": { "type": "string", "description": "实例根节点名称；默认取 prefab 根节点名" },
+            "unpacked": { "type": "boolean", "description": "展开为普通节点，不保留 prefab 绑定" },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "prefab"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_prefab_apply",
+        "description": "把实例上的属性修改写回源 prefab 资源，并清空 propertyOverrides。结构 override 只返回 warning。默认只预览。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "包含实例的场景或预制体路径" },
+            "node": { "type": "string", "description": "prefab 实例根节点路径或 _id" },
+            "prefab": { "type": "string", "description": "源 .prefab 路径；省略时按实例 asset uuid 解析" },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "node"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "cocos_prefab_revert",
+        "description": "用源 prefab 的属性覆盖实例上的修改，并清空 propertyOverrides。默认只预览。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string", "description": "包含实例的场景或预制体路径" },
+            "node": { "type": "string", "description": "prefab 实例根节点路径或 _id" },
+            "prefab": { "type": "string", "description": "源 .prefab 路径；省略时按实例 asset uuid 解析" },
+            "force": { "type": "boolean", "description": "文件已被外部修改时仍覆盖" },
+            "apply": { "type": "boolean", "description": "true 才写盘；默认 false 只预览" },
+            "projectRoot": { "type": "string", "description": "可选，Cocos 项目根目录" }
+          },
+          "required": ["file", "node"],
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
+}

@@ -474,9 +474,14 @@ func (c *Client) Crashed() bool { return c.crashed.Load() }
 // Pages returns the workbench pages the manifest declared for this runtime.
 // They are tab-identities from install, so the host reads them before the
 // sidecar has published anything.
-func (c *Client) Pages() []pluginpkg.UISurface {
+func (c *Client) Pages() []pluginpkg.UISurface { return webSurfacePages(c.rt) }
+
+// webSurfacePages lists the workbench web pages a runtime spec declares. It
+// reads the manifest alone, so a package that has not been started still shows
+// its cards; the deferred set and a live client share this one source.
+func webSurfacePages(rt *pluginpkg.RuntimeSpec) []pluginpkg.UISurface {
 	var pages []pluginpkg.UISurface
-	for _, s := range c.rt.Surfaces() {
+	for _, s := range rt.Surfaces() {
 		if s.Render == pluginpkg.RenderWeb && s.Placement == pluginpkg.PlacementWorkbench {
 			pages = append(pages, s)
 		}

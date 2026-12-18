@@ -16,6 +16,31 @@ function guestNavigationAllowed(raw, kernelOrigin) {
   return url.protocol === "http:" || url.protocol === "https:" || url.href === "about:blank";
 }
 
+// Schemes the browser consumes itself — a page it draws, or a script it runs in
+// the page's context — never a call handed to another application. A scheme on
+// this list is not a handoff no matter who navigates to it.
+const INTERNAL_SCHEMES = new Set([
+  "http:", "https:", "about:", "file:", "blob:", "data:", "javascript:", "vbscript:",
+  "chrome:", "chrome-extension:", "chrome-search:", "chrome-untrusted:", "chrome-native:",
+  "devtools:", "view-source:", "edge:", "brave:", "firefox:",
+]);
+
+// externalHandoff is a page leaving the web for a native application: the bare
+// scheme, for the allow-list and the confirmation, plus the whole URL to hand
+// the OS. It answers null for a scheme the browser consumes itself and for no
+// scheme at all.
+function externalHandoff(raw) {
+  let url;
+  try {
+    url = new URL(String(raw));
+  } catch {
+    return null;
+  }
+  const scheme = url.protocol.toLowerCase();
+  if (INTERNAL_SCHEMES.has(scheme) || !/^[a-z][a-z0-9+.-]*:$/.test(scheme)) return null;
+  return { scheme: scheme.slice(0, -1), target: url.toString() };
+}
+
 // What the person typed, as the address to load and the one to fall back to.
 // A path on disk is the file it names; see localPath. Only "scheme://", file:
 // or about: names a scheme: "intranet:8080" is a host and a
@@ -80,4 +105,4 @@ function privateHost(host) {
   return h === "localhost" || h.endsWith(".localhost") || !h.includes(".");
 }
 
-module.exports = { guestNavigationAllowed, typedAddress, typed, privateHost };
+module.exports = { guestNavigationAllowed, externalHandoff, typedAddress, typed, privateHost };

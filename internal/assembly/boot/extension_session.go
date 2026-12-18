@@ -47,7 +47,12 @@ func (s extensionSession) SubmitPrompt(_ context.Context, plugin string, p proto
 	case errors.Is(err, control.ErrInboxNeedsSession):
 		return protocol.PromptSubmitResult{Refused: protocol.PromptSubmitRefusedNoSession}, nil
 	case err != nil:
-		return protocol.PromptSubmitResult{}, &protocol.ProtocolError{Reason: protocol.ErrInternal, Message: "the prompt could not be queued"}
+		// The page shows this message verbatim; the cause is the only part an
+		// operator or a bug report can act on.
+		return protocol.PromptSubmitResult{}, &protocol.ProtocolError{
+			Reason:  protocol.ErrInternal,
+			Message: "the prompt could not be queued: " + err.Error(),
+		}
 	}
 	return protocol.PromptSubmitResult{Queued: true}, nil
 }

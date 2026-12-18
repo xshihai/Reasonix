@@ -165,6 +165,8 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .multiselect-option input { flex: 0 0 auto; margin: 0; }
 .multiselect-option span { min-width: 0; white-space: nowrap; }
 .multiselect-option:hover { background: var(--accent-soft); }
+.multiselect-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.multiselect-apply { padding: 4px 12px; }
 
 [hidden] { display: none !important; }
 

@@ -3,7 +3,15 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./testkit";
 import * as hostModule from "../port/host";
+import { pushToast } from "../state/toasts";
 import { PluginPage } from "./PluginPage";
+
+vi.mock("../state/toasts", () => ({
+  pushToast: vi.fn(),
+  pushNote: vi.fn(),
+  pushOffer: vi.fn(),
+  clearToasts: vi.fn(),
+}));
 
 const box = () => ({
   x: 10, y: 20, left: 10, top: 20, right: 310, bottom: 220, width: 300, height: 200, toJSON() {},
@@ -107,5 +115,35 @@ describe("a plugin page in the workbench", () => {
     await waitFor(() => expect(listener).toBeTypeOf("function"));
     await act(async () => listener?.({ id: "page-1", error: "文件不存在" }));
     expect((await screen.findByRole("alert")).textContent).toContain("文件不存在");
+  });
+
+  it("tells a refused link as a passing notice, never as a page failure", async () => {
+    vi.mocked(pushToast).mockClear();
+    let notice: ((n: { id: string; code: string; message: string }) => void) | undefined;
+    vi.spyOn(hostModule.host(), "openPluginPage").mockResolvedValue("page-1");
+    vi.spyOn(hostModule.host(), "onPluginPageNotice").mockImplementation((fn) => {
+      notice = fn;
+      return () => {};
+    });
+    render(<PluginPage plugin="tapd" entry="web/index.html" shown />);
+    await waitFor(() => expect(notice).toBeTypeOf("function"));
+    await act(async () => notice?.({ id: "page-1", code: "browser.unavailable", message: "this session has no browser" }));
+    // Said from the code, not the kernel's English it arrived with.
+    expect(vi.mocked(pushToast)).toHaveBeenCalledWith(expect.stringContaining("内置浏览器"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("ignores a notice from a page this slot no longer holds", async () => {
+    vi.mocked(pushToast).mockClear();
+    let notice: ((n: { id: string; code: string; message: string }) => void) | undefined;
+    vi.spyOn(hostModule.host(), "openPluginPage").mockResolvedValue("page-1");
+    vi.spyOn(hostModule.host(), "onPluginPageNotice").mockImplementation((fn) => {
+      notice = fn;
+      return () => {};
+    });
+    render(<PluginPage plugin="tapd" entry="web/index.html" shown />);
+    await waitFor(() => expect(notice).toBeTypeOf("function"));
+    await act(async () => notice?.({ id: "stale-page", code: "browser.unavailable", message: "gone" }));
+    expect(vi.mocked(pushToast)).not.toHaveBeenCalled();
   });
 });

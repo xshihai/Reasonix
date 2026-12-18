@@ -1,5 +1,5 @@
 import { inScope, sessionRuntime, type SessionScope } from "./sessionScope";
-import { Fragment, type ReactNode, memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, type ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { hidesLegacySessions, onHidesLegacySessionsChange } from "../state/prefs";
 import { onSessionQuickActionsChange, showsSessionQuickActions } from "../state/sessionQuick";
 import { createPortal } from "react-dom";
@@ -34,6 +34,7 @@ import { SessionBatch, useSelectedRows } from "./SessionBatch";
 import { ProjectsHeader } from "./ProjectsHeader";
 import { useWorkspaceDrag } from "./useWorkspaceDrag";
 import { SessionTail } from "./SessionAge";
+import { WorkbenchCount } from "./WorkbenchCount";
 import { SessionArchiveAction, SessionMoreAction, SessionPinAction } from "./SessionRowActions";
 import { useSessionMutation, type SessionMutation } from "./useSessionMutation";
 
@@ -106,6 +107,14 @@ function WorkspacesView({ hub, tree, treeRead, answered = null, runtimes, active
   // goes back to it once the question is gone, or a keyboard is left nowhere.
   const askedByKey = useRef("");
   const needle = useRailQuery();
+  // Which open pane drives which conversation, and how many tabs its workbench
+  // holds. A row with no pane has no number to show: only a kernel that is
+  // running the conversation knows what its workbench holds.
+  const surfaceCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const rt of runtimes) if (rt.sessionPath && rt.surfaces) counts.set(rt.sessionPath, rt.surfaces);
+    return counts;
+  }, [runtimes]);
   useEffect(() => { setSelection((current) => current === null ? null : new Set()); }, [needle, scope]);
   const toggleSelection = (path: string) => setSelection((current) => {
     if (!current) return current;
@@ -510,6 +519,7 @@ function WorkspacesView({ hub, tree, treeRead, answered = null, runtimes, active
                 {visible.map((session) => {
                     const on = opening ? session.path === opening : session.runtimeId === active;
                     const run = session.runtimeId ? runs[session.runtimeId]?.run : undefined;
+                    const surfaces = surfaceCounts.get(session.path);
                     if (confirm === session.path) {
                       return (
                         <Confirm
@@ -590,6 +600,7 @@ function WorkspacesView({ hub, tree, treeRead, answered = null, runtimes, active
                           data-action-click="session.selection" data-action-change="session.selection" data-target={session.path} checked={selection.has(session.path)}
                           onClick={(ev) => ev.stopPropagation()} onChange={() => toggleSelection(session.path)} />}
                         <LeadDot unread={session.unread && run !== "running" && run !== "halt"} />
+                        <WorkbenchCount n={surfaces} />
                         {editing === session.path ? (
                           <input className="sessedit" aria-label={t("common.rename_this_session")} placeholder={t("common.chat_title")} autoFocus
                             defaultValue={session.title || session.name}

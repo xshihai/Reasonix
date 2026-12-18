@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { host } from "../port/host";
+import { say } from "../i18n/kernel";
+import { pushToast } from "../state/toasts";
 import { occluded, visibleBox } from "./occlusion";
 import { SWAP_MARK } from "./swap";
 
@@ -16,6 +18,14 @@ export function PluginPage({ plugin, entry, runtime = "", shown }: { plugin: str
 
   useEffect(() => host().onPluginPageLoadState((state) => {
     if (state.id === handle.current) setError(state.error);
+  }), []);
+
+  // A link that would not open is a passing toast, said from its code so the
+  // window speaks its own language rather than the kernel's or the shell's.
+  useEffect(() => host().onPluginPageNotice((note) => {
+    if (note.id !== handle.current) return;
+    const text = say({ code: note.code, error: note.message });
+    if (text) pushToast(text);
   }), []);
 
   // The page lives as long as this slot does. Opening is allowed to fail: the

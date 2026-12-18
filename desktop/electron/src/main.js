@@ -36,7 +36,7 @@ const { registerPluginScheme, installPluginPages } = require("./pluginpages");
 registerPluginScheme();
 const { startBrowserRelay } = require("./browserrelay");
 const { groundFor, themeSourceFor } = require("./ground");
-const { loadPrefs, savePrefs, pageSleepAfterMs, prefsFile, registerPrefs } = require("./prefs");
+const { loadPrefs, savePrefs, pageSleepAfterMs, prefsFile, registerPrefs, allowedProtocols, withProtocolAdded } = require("./prefs");
 const { PREF_KEY: SHORTCUT_PREF, createGlobalShortcut, registerGlobalShortcutIPC } = require("./globalshortcut");
 const { stateFile, openWindow } = require("./windowstate");
 const { accelerationOff, shouldDisableGpu, graphicsHandler } = require("./graphics");
@@ -244,7 +244,24 @@ cua = await startEmbedded(computerDriver, contract, text => logs.host.raw(text))
 // Idle pages sleep only once the person turns rx-page-sleep on; prefs.js owns
 // the threshold, and a save reaches the running window through onSave below.
 function hostAgentBrowser() {
-  browserViews = new BrowserViews({ win, kernelOrigin: origin, sleepAfterMs: pageSleepAfterMs(storedPrefs()) });
+  browserViews = new BrowserViews({
+    win,
+    kernelOrigin: origin,
+    sleepAfterMs: pageSleepAfterMs(storedPrefs()),
+    // A page handing a custom scheme to a native application: main owns the
+    // three facts browserviews cannot reach — whether the person already allowed
+    // the scheme, how to invoke it, and where to remember that choice.
+    isProtocolAllowed: (scheme) => allowedProtocols(storedPrefs()).includes(scheme),
+    openProtocol: (target) => { void shell.openExternal(target); },
+    rememberProtocol: (scheme) => {
+      const file = prefsFile(app.getPath("userData"));
+      try {
+        savePrefs(file, withProtocolAdded(loadPrefs(file), scheme));
+      } catch {
+        // Not remembering is one more ask next launch, not a failed invocation.
+      }
+    },
+  });
   const protocol = new BrowserProtocol({
     createView: (spec) => browserViews.create(spec),
     post: (frame) => browserRelay?.post(frame),
@@ -483,6 +500,14 @@ ipcMain.handle("browser:trust-certificate", (event, targetId) =>
 ipcMain.handle("browser:login-answer", (event, id, username, password) => {
   if (fromWindow(event)) browserViews?.answerLogin(String(id), String(username || ""), String(password || ""));
 });
+// A person's answer to a page wanting to hand a custom scheme to a native
+// app. Only the two allowings and a denial reach the views; anything else is a
+// denial, so a malformed decision can never invoke an application.
+ipcMain.handle("browser:handoff-answer", (event, id, decision) => {
+  if (!fromWindow(event)) return;
+  const answer = decision === "once" || decision === "always" ? decision : "deny";
+  browserViews?.answerHandoff(String(id), answer);
+});
 // The two things a person wants from a page they are watching that the kernel
 // has no part in: whether it makes a sound, and a look inside it. Both reach
 // the window's own view of the page; neither is told to the agent.
@@ -612,9 +637,25 @@ app.whenReady().then(() => {
       if (bytes.length > 200 * 1024 * 1024) throw new Error("附件超过 200 MB");
       await fs.writeFile(target, bytes);
     }),
-    browserOpen: (event, url) => {
-      if (!pluginPageWindow(event) || !client) return null;
-      return client.json("POST", "/browser/open", { url, newTab: true });
+    browserOpen: async (event, url) => {
+      if (!pluginPageWindow(event) || !client) throw new Error("无法打开链接");
+      // json() answers null for a refusal, which would hide the reason the
+      // window could not open the page; request keeps the code so the notice the
+      // page is shown says which failure it was, not just "it did not open".
+      const res = await client.request("POST", "/browser/open", { url, newTab: true });
+      if (res.status < 200 || res.status >= 300) {
+        let code = "browser.open_failed";
+        try {
+          const reason = JSON.parse(res.body);
+          if (reason && typeof reason.code === "string") code = reason.code;
+        } catch {
+          // A body that is not JSON still reports the generic code, never the raw prose.
+        }
+        const err = new Error("无法在内置浏览器打开链接");
+        err.code = code;
+        throw err;
+      }
+      return JSON.parse(res.body);
     } });
   windowShortcut = createGlobalShortcut({
     globalShortcut,

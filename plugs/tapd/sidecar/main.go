@@ -14,7 +14,7 @@ import (
 
 const (
 	pluginName    = "tapd"
-	pluginVersion = "0.1.0"
+	pluginVersion = "1.0.0"
 )
 
 // promptSubmitter queues a prompt into the current conversation; it is what

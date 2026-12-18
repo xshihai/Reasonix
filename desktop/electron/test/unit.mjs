@@ -17,7 +17,7 @@ const { offerCleanup, ownBundle } = require("../src/legacy.js");
 const { stripPackageGrants, readReport, unpaintedWindowCause } = require("../src/packagegrants.js");
 const { groundFor, themeSourceFor, GROUND } = require("../src/ground.js");
 const { folderAnswer } = require("../src/folderpanel.js");
-const { pick, loadPrefs, savePrefs, registerPrefs, PAGE_SLEEP_MS, pageSleepAfterMs } = require("../src/prefs.js");
+const { pick, loadPrefs, savePrefs, registerPrefs, PAGE_SLEEP_MS, pageSleepAfterMs, allowedProtocols, withProtocolAdded } = require("../src/prefs.js");
 
 const TOKEN = "a".repeat(64);
 const line = (over) => JSON.stringify({ version: 1, origin: "http://127.0.0.1:8080", token: TOKEN, ...over });
@@ -946,7 +946,7 @@ test("an unpainted window is attributed only to grants the kernel could not remo
 });
 
 const { BrowserProtocol, PAGE_SESSION } = require("../src/browserprotocol.js");
-const { guestNavigationAllowed, typedAddress, typed } = require("../src/browserguard.js");
+const { guestNavigationAllowed, externalHandoff, typedAddress, typed } = require("../src/browserguard.js");
 const { localPath } = require("../src/localpath.js");
 const { sseData } = require("../src/browserrelay.js");
 
@@ -1053,6 +1053,20 @@ test("a typed host and port is an address, never a scheme", () => {
     assert.ok(guestNavigationAllowed(url, "http://127.0.0.1:1"), `refused ${raw} as ${url}`);
   }
 });
+test("a page leaving the web names a native scheme; everything loaded in-window does not", () => {
+  assert.equal(externalHandoff("feishu://login?x=1").scheme, "feishu");
+  assert.equal(externalHandoff("okta-auth://token").scheme, "okta-auth");
+  assert.equal(externalHandoff("msauth://x").scheme, "msauth");
+  assert.ok(externalHandoff("feishu://login").target.startsWith("feishu://"));
+  // A scheme Chromium draws itself, or runs in the page's own context, is no
+  // handoff to a native application.
+  for (const inweb of ["https://example.com/a", "http://127.0.0.1:5173/", "about:blank", "file:///etc/hosts", "javascript:alert(1)", "data:text/html,x", "chrome://settings"]) {
+    assert.equal(externalHandoff(inweb), null, inweb);
+  }
+  for (const noturl of ["not a url", ""]) {
+    assert.equal(externalHandoff(noturl), null, JSON.stringify(noturl));
+  }
+});
 
 test("a host that cannot be public is read as http, anything else tries https first", () => {
   for (const raw of ["10.1.2.3:18081", "192.168.0.5", "172.20.0.1/app", "127.0.0.1:5173", "intranet", "localhost:3000", "[::1]:8080", "[fd00::1]"]) {
@@ -1149,6 +1163,31 @@ test("the page's preferences survive a launch, and nothing else rides along", ()
   assert.deepEqual(loadPrefs(file), {}, "a damaged file reads as nothing kept, not as a crash");
   assert.deepEqual(pick(["rx-theme"]), {});
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the allowed external schemes are the well-formed ones, deduplicated; a damaged list allows nothing", () => {
+  assert.deepEqual(allowedProtocols({}), [], "unset allows nothing");
+  assert.deepEqual(allowedProtocols({ "rx-external-allowed": "[]" }), []);
+  assert.deepEqual(allowedProtocols({ "rx-external-allowed": '["feishu","lark"]' }), ["feishu", "lark"]);
+  assert.deepEqual(allowedProtocols({ "rx-external-allowed": '["feishu","feishu","okta-auth"]' }), ["feishu", "okta-auth"], "deduplicated");
+  assert.deepEqual(allowedProtocols({ "rx-external-allowed": '["FEISHU","1bad","bad scheme","",42,"feishu"]' }), ["feishu"], "only well-formed lowercased schemes survive");
+  for (const damaged of ["{not json", "", '"a string"', "123", "null"]) {
+    assert.deepEqual(allowedProtocols({ "rx-external-allowed": damaged }), [], `${JSON.stringify(damaged)} allows nothing`);
+  }
+});
+
+test("allowing a scheme forwards it once and never widens on a bad name", () => {
+  const base = { "rx-theme": "dark" };
+  const added = withProtocolAdded(base, "feishu");
+  assert.deepEqual(allowedProtocols(added), ["feishu"]);
+  assert.equal(added["rx-theme"], "dark", "the other preferences ride along");
+  assert.equal(withProtocolAdded(added, "feishu"), added, "already allowed returns the same object");
+  assert.deepEqual(allowedProtocols(withProtocolAdded(base, "OKTA-AUTH")), ["okta-auth"], "a scheme name is read case-insensitively");
+  assert.equal(withProtocolAdded(base, "bad scheme"), base, "an invalid scheme changes nothing");
+  assert.equal(withProtocolAdded(base, "1bad"), base);
+  assert.equal(withProtocolAdded(base, ""), base);
+  const twice = withProtocolAdded(added, "lark");
+  assert.deepEqual(allowedProtocols(twice), ["feishu", "lark"]);
 });
 
 test("only the Studio window reads or writes the preferences", () => {
@@ -2665,6 +2704,90 @@ test("a parked page is attached again when it is shown, and a page already on sc
   calls.length = 0;
   views.show("t1", rect);
   assert.deepEqual(calls, ["remove", "add", "bounds 10"], "a page put away and shown again is attached again");
+});
+
+// A BrowserViews whose three handoff callbacks — already-allowed, invoke,
+// remember — are recorded, so a custom-scheme navigation can be tested in plain
+// node without a real window.
+function handoffViews(allowed) {
+  const Module = require("node:module");
+  const load = Module._load;
+  Module._load = function (request, ...rest) {
+    if (request === "electron") return { WebContentsView: class {}, session: { fromPartition: () => ({}) } };
+    return load.call(this, request, ...rest);
+  };
+  let BrowserViews;
+  try {
+    ({ BrowserViews } = require("../src/browserviews.js"));
+  } finally {
+    Module._load = load;
+  }
+  const opened = [], remembered = [], sent = [];
+  const win = {
+    on() {},
+    isDestroyed: () => false,
+    isFocused: () => false,
+    webContents: Object.assign(new EventEmitter(), { isFocused: () => false, send: (ch, payload) => sent.push([ch, payload]) }),
+    getContentBounds: () => ({ width: 1200, height: 800 }),
+    contentView: { addChildView() {}, removeChildView() {} },
+  };
+  const views = new BrowserViews({
+    win, kernelOrigin: "http://127.0.0.1:1",
+    isProtocolAllowed: (s) => allowed.includes(s),
+    openProtocol: (t) => opened.push(t),
+    rememberProtocol: (s) => remembered.push(s),
+  });
+  return { views, opened, remembered, sent };
+}
+
+test("a page leaving the web asks the person; once invokes now and remembers nothing", () => {
+  const { views, opened, remembered, sent } = handoffViews([]);
+  views.offerHandoff("t1", { getURL: () => "https://login.corp/start" }, "feishu://login?x=1");
+  assert.equal(opened.length, 0, "nothing invokes before the person answers");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], "browser:handoff");
+  assert.equal(sent[0][1].scheme, "feishu");
+  assert.equal(sent[0][1].source, "https://login.corp/start");
+  const [id] = views.handoffs.keys();
+  views.answerHandoff(id, "once");
+  assert.ok(opened[0].startsWith("feishu://"));
+  assert.equal(remembered.length, 0, "once does not remember");
+  assert.equal(views.handoffs.size, 0, "the ask is settled and dropped");
+});
+
+test("always remembers the scheme before it invokes", () => {
+  const { views, opened, remembered } = handoffViews([]);
+  views.offerHandoff("t1", { getURL: () => "https://login.corp/" }, "okta-auth://token");
+  const [id] = views.handoffs.keys();
+  views.answerHandoff(id, "always");
+  assert.deepEqual(remembered, ["okta-auth"]);
+  assert.equal(opened.length, 1, "it opens this time too");
+  assert.equal(views.handoffs.size, 0);
+});
+
+test("deny invokes and remembers nothing", () => {
+  const { views, opened, remembered } = handoffViews([]);
+  views.offerHandoff("t1", { getURL: () => "https://login.corp/" }, "feishu://login");
+  const [id] = views.handoffs.keys();
+  views.answerHandoff(id, "deny");
+  assert.equal(opened.length, 0);
+  assert.equal(remembered.length, 0);
+  assert.equal(views.handoffs.size, 0);
+});
+
+test("a scheme already allowed opens without asking again", () => {
+  const { views, opened, sent } = handoffViews(["feishu"]);
+  views.offerHandoff("t1", { getURL: () => "https://login.corp/" }, "feishu://login");
+  assert.equal(sent.length, 0, "no card for an allowed scheme");
+  assert.equal(opened.length, 1);
+  assert.equal(views.handoffs.size, 0);
+});
+
+test("a scheme the browser draws itself is no handoff at all", () => {
+  const { views, opened, sent } = handoffViews([]);
+  views.offerHandoff("t1", { getURL: () => "https://login.corp/" }, "chrome://settings");
+  assert.equal(sent.length, 0, "not even a card");
+  assert.equal(opened.length, 0);
 });
 
 test("a page laid out wider than the pane is scaled to fit it, and keeps the viewport the agent asked for", async () => {

@@ -35,15 +35,17 @@ func PluginNameFromComponentID(id extension.ComponentID) string {
 func StartPackagesWithPlan(ctx context.Context, home string, sessionCtx protocol.SessionContext, ui UIHandler, previous *Manager, plan *extension.RuntimePlan) (*Manager, []string, error) {
 	packages, warnings := LoadRuntimePackagesFor(home, sessionCtx.WorkspaceRoot)
 	if plan == nil || plan.IsNoOp() && previous == nil {
-		startupCtx, cancel := context.WithTimeout(ctx, packageStartupBudget)
-		defer cancel()
-		m, runtimeWarnings, err := startLoadedPackages(startupCtx, packages, sessionCtx, ui, StartClient)
+		m, runtimeWarnings, err := startPartitioned(ctx, home, packages, sessionCtx, ui, nil)
 		warnings = append(warnings, runtimeWarnings...)
 		return m, warnings, err
 	}
 	if plan.IsNoOp() && previous != nil {
-		// No component change: adopt every live client from previous.
-		return adoptAll(previous), warnings, nil
+		// No component change: adopt every live client from previous, then keep
+		// the deferrable set on demand so a page-only plugin is not relaunched
+		// just because the generation changed.
+		m := adoptAll(previous)
+		partitionLazy(m, home, packages, sessionCtx, ui)
+		return m, warnings, nil
 	}
 
 	activate := map[string]bool{}
@@ -67,7 +69,7 @@ func StartPackagesWithPlan(ctx context.Context, home string, sessionCtx protocol
 	var toStart []pluginpkg.InstalledPackage
 	for _, item := range packages {
 		name := item.Installed.Name
-		if activate[name] {
+		if activate[name] && !deferOnDemand(item) {
 			toStart = append(toStart, item)
 		}
 	}
@@ -99,6 +101,12 @@ func StartPackagesWithPlan(ctx context.Context, home string, sessionCtx protocol
 					if item.Installed.Name != name {
 						continue
 					}
+					if deferOnDemand(item) {
+						// Not yet opened, so still deferred: relaunching here is
+						// the every-session process this avoids. Its card shows
+						// from the manifest, and opening it starts the process.
+						break
+					}
 					fresh, startErr := startOne(startupCtx, item, sessionCtx, ui)
 					if startErr != nil {
 						if item.Package.Manifest.Runtime != nil && item.Package.Manifest.Runtime.Required {
@@ -128,6 +136,9 @@ func StartPackagesWithPlan(ctx context.Context, home string, sessionCtx protocol
 			extension.DefaultLifecycleMetrics.SidecarAdopts.Add(1)
 		}
 	}
+	// File the deferrable set: without a lazy set on this manager, an unopened
+	// page plugin's card would resolve to nothing after the rebuild.
+	partitionLazy(m, home, packages, sessionCtx, ui)
 	return m, warnings, nil
 }
 

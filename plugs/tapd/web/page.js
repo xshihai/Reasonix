@@ -114,38 +114,50 @@ function updateStatusToggle() {
 function fillStatusMenu(options) {
   const menu = $("status-menu"), boxes = [];
   menu.textContent = "";
+  // Checked state is a draft while the menu is open: nothing is applied or
+  // fetched until 确定, so multi-selecting never fires a request per tick.
+  const draft = new Set(statusSelected);
   const all = document.createElement("label");
   all.className = "multiselect-option";
   const allBox = document.createElement("input");
   allBox.type = "checkbox";
-  allBox.checked = statusSelected.size === 0;
+  allBox.checked = draft.size === 0;
   all.append(allBox);
   all.append(node("span", "", "全部状态"));
   menu.append(all);
   allBox.addEventListener("change", () => {
     if (!allBox.checked) return;
-    statusSelected.clear();
+    draft.clear();
     for (const box of boxes) box.checked = false;
-    updateStatusToggle(); writeFilters();
-    $("detail").hidden = true; $("list-view").hidden = false; load(1);
   });
   const entries = new Map(options);
-  for (const value of statusSelected) if (!entries.has(value)) entries.set(value, value);
+  for (const value of draft) if (!entries.has(value)) entries.set(value, value);
   for (const [value, label] of entries) {
     const row = document.createElement("label");
     row.className = "multiselect-option";
     const box = document.createElement("input");
-    box.type = "checkbox"; box.value = value; box.checked = statusSelected.has(value);
+    box.type = "checkbox"; box.value = value; box.checked = draft.has(value);
     row.append(box); row.append(node("span", "", label)); menu.append(row);
     box.addEventListener("change", () => {
-      if (box.checked) { statusSelected.add(value); allBox.checked = false; }
-      else statusSelected.delete(value);
+      if (box.checked) { draft.add(value); allBox.checked = false; }
+      else draft.delete(value);
       if (!boxes.some(entry => entry.checked)) allBox.checked = true;
-      updateStatusToggle(); writeFilters();
-      $("detail").hidden = true; $("list-view").hidden = false; load(1);
     });
     boxes.push(box);
   }
+  const foot = document.createElement("div");
+  foot.className = "multiselect-foot";
+  const apply = document.createElement("button");
+  apply.type = "button"; apply.className = "multiselect-apply primary"; apply.textContent = "确定";
+  apply.addEventListener("click", () => {
+    statusSelected.clear();
+    for (const value of draft) statusSelected.add(value);
+    updateStatusToggle(); writeFilters();
+    menu.hidden = true;
+    $("status-toggle").setAttribute("aria-expanded", "false");
+    $("detail").hidden = true; $("list-view").hidden = false; load(1);
+  });
+  foot.append(apply); menu.append(foot);
   updateStatusToggle();
 }
 function rememberOptions(items) {

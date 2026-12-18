@@ -152,20 +152,49 @@ class PluginPages {
     const report = (error) => {
       if (this.pages.has(id) && !win.isDestroyed()) win.webContents.send("plugin-page:load-state", { id, error });
     };
+    // A link that would not open is told as a passing notice, never through
+    // plugin-page:load-state: the page did load, and covering a working board
+    // with a whole-frame "could not load" because one link was refused is a
+    // worse report than the silence it replaces.
+    const notice = (code, message) => {
+      if (this.pages.has(id) && !win.isDestroyed()) win.webContents.send("plugin-page:notice", { id, code, message });
+    };
     contents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
       if (isMainFrame) report(description || String(code) || "页面加载失败");
     });
     contents.on("did-finish-load", () => report(""));
-    // A page may move within its own origin and its own hash, nothing else: an
-    // external link opens in the system browser only after the user asks.
+    // A page may move within its own origin and its own hash, nothing else. A
+    // link past that origin is not a dead end: the host hands it to the built-in
+    // browser the same way the page's own openBrowser call does, so a plugin
+    // needs no click handler of its own for its links to work.
     const own = (to) => typeof to === "string" && (to === origin || to.startsWith(origin + "/"));
+    // The page's own webContents is the sender: openBrowser re-checks that the
+    // host created it and that the link is http(s). A refusal is not reported
+    // through plugin-page:load-state, which draws a whole-page failure over a
+    // page that loaded fine; it goes to the notice channel so the window can say
+    // which failure it was — no engine, no browser, a refused address.
+    const leave = (to) => {
+      this.openBrowser({ sender: contents }, to).catch((err) => {
+        notice(err && err.code ? err.code : "browser.open_failed", err && err.message ? err.message : "无法打开链接");
+      });
+    };
     contents.on("will-navigate", (event, to) => {
-      if (!own(to)) event.preventDefault();
+      if (own(to)) return;
+      event.preventDefault();
+      leave(to);
     });
     contents.on("will-redirect", (event, to) => {
-      if (!own(to)) event.preventDefault();
+      if (own(to)) return;
+      event.preventDefault();
+      leave(to);
     });
-    contents.setWindowOpenHandler(() => ({ action: "deny" }));
+    contents.setWindowOpenHandler(({ url: to }) => {
+      // A popup stays gone either way; one past the origin still reaches the
+      // browser the same way a clicked link does, and one inside it is nothing
+      // the built-in browser has to open.
+      if (!own(to)) leave(to);
+      return { action: "deny" };
+    });
     contents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     contents.session.setPermissionCheckHandler(() => false);
     // Closing the view closes the process; a page that crashes leaves no frame.

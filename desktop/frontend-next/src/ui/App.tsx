@@ -40,6 +40,7 @@ import { useFeedbackUnread } from "./useFeedbackUnread";
 import { Feedback, type FeedbackTab } from "./Feedback";
 import { usePaneForSheets } from "./usePaneForSheets";
 import { BrowserLogin } from "./BrowserLogin";
+import { BrowserHandoff } from "./BrowserHandoff";
 import type { RemoteAsk as RemoteAskT, RemoteHost } from "../port/remote";
 import { Boundary } from "./Boundary";
 import { SettingsUnavailable } from "./SettingsUnavailable";
@@ -566,6 +567,7 @@ export function App({ hub }: { hub: HubPort }) {
     >
       {ask && <RemoteAsk ask={ask} onAnswer={answerRemote} />}
       <BrowserLogin />
+      <BrowserHandoff />
 
       <Chrome
         host={runtimes.find((rt) => rt.id === active)?.host}

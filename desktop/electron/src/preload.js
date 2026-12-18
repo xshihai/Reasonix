@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld("reasonixHost", {
   hidePluginPage: (id) => ipcRenderer.invoke("plugin-page:hide", String(id)),
   closePluginPage: (id) => ipcRenderer.invoke("plugin-page:close", String(id)),
   onPluginPageLoadState: (listener) => subscribe("plugin-page:load-state", listener),
+  onPluginPageNotice: (listener) => subscribe("plugin-page:notice", listener),
   hideBrowserView: () => ipcRenderer.invoke("browser:hide"),
   freezeBrowserView: () => ipcRenderer.invoke("browser:freeze"),
   controlBrowserView: (targetId, action) => ipcRenderer.invoke("browser:control", String(targetId), String(action)),
@@ -82,6 +83,9 @@ contextBridge.exposeInMainWorld("reasonixHost", {
   // goes back to this window's main process only; the kernel never sees it.
   onBrowserLoadState: (listener) => subscribe("browser:load-state", listener),
   onBrowserLogin: (listener) => subscribe("browser:login", listener),
+  onBrowserHandoff: (listener) => subscribe("browser:handoff", listener),
+  answerBrowserHandoff: (id, decision) =>
+    ipcRenderer.invoke("browser:handoff-answer", String(id), String(decision)),
   // The picker's key, pressed in the page rather than in this one.
   onBrowserPickShortcut: (listener) => subscribe("browser:pick-shortcut", listener),
   trustBrowserCertificate: (targetId) => ipcRenderer.invoke("browser:trust-certificate", String(targetId)),

@@ -99,6 +99,32 @@ func TestBrowserOpenNamesTheTabAFailedNavigationLeftBehind(t *testing.T) {
 	}
 }
 
+// A conversation with no browser at all is a different refusal from one whose
+// browser will not start: nothing here can open the page and no tab was left
+// behind, so it answers its own code rather than reading as a failed navigation.
+func TestBrowserOpenSaysTheConversationHasNoBrowser(t *testing.T) {
+	ctrl := control.New(control.Options{})
+	t.Cleanup(ctrl.Close)
+	srv := httptest.NewServer(operatorHandler(New(ctrl, NewBroadcaster(), config.ServeConfig{})))
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Post(srv.URL+"/browser/open", "application/json", strings.NewReader(`{"url":"https://example.com/","newTab":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var reason Reason
+	if err := json.NewDecoder(resp.Body).Decode(&reason); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusNotFound || reason.Code != "browser.unavailable" {
+		t.Fatalf("POST /browser/open = %d %+v, want browser.unavailable", resp.StatusCode, reason)
+	}
+	if _, ok := reason.Params["tab"]; ok {
+		t.Fatalf("params = %v, want no tab: nothing opened", reason.Params)
+	}
+}
+
 func TestBrowserOpenSaysWhichEngineFailureRefusedIt(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("needs a shell script that exits at once")

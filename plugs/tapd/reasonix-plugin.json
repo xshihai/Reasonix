@@ -1,7 +1,7 @@
 {
   "apiVersion": "reasonix.io/plugin/v2",
   "name": "tapd",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "TAPD 我的工作：查看指定项目中分配给我的需求、缺陷和任务。",
   "runtime": {
     "command": "${REASONIX_PLUGIN_ROOT}/bin/tapd",

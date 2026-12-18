@@ -18,6 +18,7 @@ function page(keys=[],restartRequired=false,rpcOverride=null,storage=new Map()){
  vm.runInNewContext(script,context); return {get,calls,created,document:context.document};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+function applyStatus(p){const menu=p.get('status-menu');const foot=menu.children.find(n=>n.className==='multiselect-foot');const btn=foot.children.find(c=>c.className.includes('multiselect-apply'));btn.listeners.click();}
 test('settings dialog opens only on click and filter bar always exists',async()=>{
  const p=page();await flush();
  assert.notEqual(p.get('config').open,true);
@@ -36,6 +37,7 @@ test('changing a filter reloads work with that filter',async()=>{
  const menu=p.get('status-menu');
  const box=menu.children.flatMap(n=>n.children).find(c=>c.type==='checkbox'&&c.value==='developing');
  box.checked=true;box.listeners.change();
+ applyStatus(p);
  p.get('priority-filter').value='高';p.get('priority-filter').listeners.change();await flush();
  const work=p.calls.filter(c=>c[0]==='tapd.work');
  const last=work[work.length-1][1];
@@ -51,9 +53,24 @@ test('status filter accepts more than one selection',async()=>{
  for(const value of ['status_5','developing']){
   const box=boxes.find(c=>c.value===value);box.checked=true;box.listeners.change();await flush();
  }
+ applyStatus(p);await flush();
  const work=p.calls.filter(c=>c[0]==='tapd.work');
  assert.equal(work[work.length-1][1].status,'status_5|developing');
  assert.equal(p.get('status-toggle').textContent,'待评审、开发中');
+});
+test('status menu stays a draft until 确定 is clicked',async()=>{
+ const p=page(['TAPD_ACCESS_TOKEN'],false);await flush();
+ const before=p.calls.filter(c=>c[0]==='tapd.work').length;
+ const box=p.get('status-menu').children.flatMap(n=>n.children).find(c=>c.type==='checkbox'&&c.value==='developing');
+ box.checked=true;box.listeners.change();await flush();
+ assert.equal(p.calls.filter(c=>c[0]==='tapd.work').length,before);
+ assert.equal(p.get('status-toggle').textContent,'全部状态');
+ applyStatus(p);await flush();
+ const work=p.calls.filter(c=>c[0]==='tapd.work');
+ assert.equal(work.length,before+1);
+ assert.equal(work[work.length-1][1].status,'developing');
+ assert.equal(p.get('status-toggle').textContent,'开发中');
+ assert.equal(p.get('status-menu').hidden,true);
 });
 test('status menu closes when clicking outside and its options keep a flex layout',async()=>{
  const css=fs.readFileSync(new URL('./page.css',import.meta.url),'utf8');
@@ -180,6 +197,7 @@ test('filters are saved and restored by a page opened later',async()=>{
  p.get('project').value='123';p.get('project').listeners.change();await flush();
  const box=p.get('status-menu').children.flatMap(n=>n.children).find(c=>c.type==='checkbox'&&c.value==='developing');
  box.checked=true;box.listeners.change();
+ applyStatus(p);
  p.get('priority-filter').value='高';p.get('priority-filter').listeners.change();await flush();
  assert.deepEqual(JSON.parse(storage.get('reasonix.tapd.filters.v1')),{workspaceId:'123',statuses:['developing'],priorityLabel:'高'});
  const q=page(['TAPD_ACCESS_TOKEN'],false,null,storage);await flush();

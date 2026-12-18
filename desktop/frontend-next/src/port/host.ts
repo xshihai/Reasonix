@@ -118,6 +118,8 @@ export interface HostPort {
   closePluginPage(id: string): void;
   /** Why a plugin page did not load, or "" once it loads. */
   onPluginPageLoadState(listener: (state: PluginPageLoadState) => void): () => void;
+  /** A passing notice from a plugin page — a link that would not open. */
+  onPluginPageNotice(listener: (notice: PluginPageNotice) => void): () => void;
   /** Put the page on screen away the way hideBrowserView does, answering with
    *  a picture of what it showed at that moment, or "" when none was taken. */
   freezeBrowserView(): Promise<string>;
@@ -130,6 +132,10 @@ export interface HostPort {
   onBrowserLogin(listener: (ask: BrowserLogin) => void): () => void;
   /** An empty username cancels the login. */
   answerBrowserLogin(id: string, username: string, password: string): void;
+  /** A page wanting to hand a custom scheme to a native app; answered with answerBrowserHandoff. */
+  onBrowserHandoff(listener: (ask: BrowserHandoff) => void): () => void;
+  /** once invokes now, always invokes and remembers the scheme for every later launch, deny does neither. */
+  answerBrowserHandoff(id: string, decision: BrowserHandoffDecision): void;
   /** Proceed past the certificate this page was refused for, for this run. */
   trustBrowserCertificate(target: string): Promise<boolean>;
   /** Whether this shell can let a person point at an element of a page. */
@@ -200,6 +206,14 @@ export interface PluginPageLoadState {
   error: string;
 }
 
+/** A passing notice from a plugin page — a link that would not open. It is not
+ *  a load failure: the page loaded, and this says one thing on it did not do. */
+export interface PluginPageNotice {
+  id: string;
+  code: string;
+  message: string;
+}
+
 export interface BrowserLogin {
   id: string;
   targetId: string;
@@ -209,6 +223,17 @@ export interface BrowserLogin {
   realm: string;
   proxy: boolean;
 }
+
+/** A page leaving the web for a native application, shown to the person before it is invoked. */
+export interface BrowserHandoff {
+  id: string;
+  targetId: string;
+  scheme: string;
+  target: string;
+  source: string;
+}
+
+export type BrowserHandoffDecision = "once" | "always" | "deny";
 
 export interface ViewRect {
   x: number;
@@ -270,12 +295,15 @@ interface ElectronBridge {
   hidePluginPage?(id: string): Promise<boolean>;
   closePluginPage?(id: string): Promise<boolean>;
   onPluginPageLoadState?(listener: (state: PluginPageLoadState) => void): () => void;
+  onPluginPageNotice?(listener: (notice: PluginPageNotice) => void): () => void;
   freezeBrowserView?(): Promise<string>;
   controlBrowserView?(target: string, action: string): Promise<void>;
   navigateBrowserView?(target: string, address: string): Promise<BrowserRefusal>;
   onBrowserLoadState?(listener: (state: BrowserLoadState) => void): () => void;
   onBrowserLogin?(listener: (ask: BrowserLogin) => void): () => void;
   answerBrowserLogin?(id: string, username: string, password: string): Promise<void>;
+  onBrowserHandoff?(listener: (ask: BrowserHandoff) => void): () => void;
+  answerBrowserHandoff?(id: string, decision: BrowserHandoffDecision): Promise<void>;
   trustBrowserCertificate?(target: string): Promise<boolean>;
   pickBrowserElement?(target: string, labels: BrowserPickLabels): Promise<BrowserPick>;
   cancelBrowserPick?(target: string): Promise<boolean>;
@@ -425,6 +453,9 @@ class ElectronHost implements HostPort {
   onPluginPageLoadState(listener: (state: PluginPageLoadState) => void) {
     return this.api.onPluginPageLoadState?.(listener) ?? (() => {});
   }
+  onPluginPageNotice(listener: (notice: PluginPageNotice) => void) {
+    return this.api.onPluginPageNotice?.(listener) ?? (() => {});
+  }
   onBrowserLoadState(listener: (state: BrowserLoadState) => void) {
     return this.api.onBrowserLoadState?.(listener) ?? (() => {});
   }
@@ -433,6 +464,12 @@ class ElectronHost implements HostPort {
   }
   answerBrowserLogin(id: string, username: string, password: string) {
     void this.api.answerBrowserLogin?.(id, username, password);
+  }
+  onBrowserHandoff(listener: (ask: BrowserHandoff) => void) {
+    return this.api.onBrowserHandoff?.(listener) ?? (() => {});
+  }
+  answerBrowserHandoff(id: string, decision: BrowserHandoffDecision) {
+    void this.api.answerBrowserHandoff?.(id, decision);
   }
   trustBrowserCertificate(target: string) {
     return this.api.trustBrowserCertificate?.(target) ?? Promise.resolve(false);
@@ -562,6 +599,9 @@ class BrowserHost implements HostPort {
   onPluginPageLoadState() {
     return () => {};
   }
+  onPluginPageNotice() {
+    return () => {};
+  }
   onBrowserLoadState() {
     return () => {};
   }
@@ -569,6 +609,10 @@ class BrowserHost implements HostPort {
     return () => {};
   }
   answerBrowserLogin() {}
+  onBrowserHandoff() {
+    return () => {};
+  }
+  answerBrowserHandoff() {}
   trustBrowserCertificate() {
     return Promise.resolve(false);
   }

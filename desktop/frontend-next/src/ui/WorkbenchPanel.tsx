@@ -674,9 +674,10 @@ export function WorkbenchPanel({
           )}
           {active?.kind === "job" && <JobRunView key={active.id} port={port} id={active.id} name={active.name} shown={shown && !launcher} />}
           {active?.kind === "agent" && <AgentRunView key={active.ref} port={port} run={active} shown={shown && !launcher} onShowCall={onShowCall} />}
-          {active?.kind === "extension" && (
-            <PluginPage key={keyOf(active)} plugin={active.pluginId} entry={active.entry} runtime={pluginRuntime} shown={shown && !launcher} />
-          )}
+          {surfaces.filter((s): s is Extract<Surface, { kind: "extension" }> => s.kind === "extension").map((page) => (
+            <PluginPage key={keyOf(page)} plugin={page.pluginId} entry={page.entry} runtime={pluginRuntime}
+              shown={shown && !launcher && active?.kind === "extension" && keyOf(active) === keyOf(page)} />
+          ))}
           {active?.kind === "file" && (
             <>
               <WorkbenchFileBar

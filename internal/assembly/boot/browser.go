@@ -34,42 +34,42 @@ var browserGoos = func() string { return runtime.GOOS }
 // profile, and a profile admits one browser process.
 var browserPool = &browser.Pool{}
 
-// bindBrowser gives the browser tools a session when [tools] browser_tools is on:
-// reused, the one the replaced runtime had, otherwise a new one. Which browser
-// runs is found at first use, so the schema answers to the config alone and a
-// machine without one hears browser.engine_missing then.
-func bindBrowser(reg *tool.Registry, conf *config.Config, root string, reused *browser.Session) *browser.Session {
+// bindBrowser gives the browser a session for this workspace and reports whether
+// the agent may use it. The two are separate: with [tools] browser_tools off the
+// tools stay out of the schema yet the session is still built, so a person
+// clicking a link in a plugin page reaches it. No workspace, profile root, or
+// launchable engine on this platform leaves no session for anyone.
+func bindBrowser(reg *tool.Registry, conf *config.Config, root string, reused *browser.Session) (*browser.Session, bool) {
 	profiles := conf.Roots().BrowserProfilesDir()
-	if !conf.Tools.BrowserToolsEnabled() || root == "" || profiles == "" {
-		// The tools stay in the schema when the switch is off, and answering
-		// `engine_missing` was never the point of turning them off.
-		suspendBrowserTools(reg)
-		return nil
-	}
-	cfg := conf.Browser
-	if browserWithoutEngine(browserGoos(), cfg.Executable) {
+	if root == "" || profiles == "" || browserWithoutEngine(browserGoos(), conf.Browser.Executable) {
 		// Out of the schema, not merely unbound: `addBuiltins` seeds every
 		// built-in first, so declining to bind leaves the copies whose only
 		// answer is `browser.engine_missing`.
 		suspendBrowserTools(reg)
-		return nil
+		return nil, false
+	}
+	offered := conf.Tools.BrowserToolsEnabled()
+	if !offered {
+		suspendBrowserTools(reg)
 	}
 	session := reused
 	if session == nil {
 		session = browser.NewSession(browser.Config{
 			Launch: browser.LaunchSpec{
-				Executable: cfg.Executable,
+				Executable: conf.Browser.Executable,
 				ProfileDir: filepath.Join(profiles, strings.ReplaceAll(workspaceid.Key(root), ":", "-")),
-				Headless:   cfg.Headless,
+				Headless:   conf.Browser.Headless,
 			},
 			Roots: []string{root},
 			Pool:  browserPool,
 		})
 	}
-	for _, t := range builtin.BrowserTools(session) {
-		reg.Add(t)
+	if offered {
+		for _, t := range builtin.BrowserTools(session) {
+			reg.Add(t)
+		}
 	}
-	return session
+	return session, offered
 }
 
 // suspendBrowserTools takes the browser tools out of the registry and keeps them
@@ -86,10 +86,12 @@ func suspendBrowserTools(reg *tool.Registry) {
 func SetBrowserHost(dial browser.EndpointDialer) { browserPool.SetEndpoint(dial) }
 
 // renderRoot is where the executor opens a page it wrote to look at it: the
-// workspace, when there is a browser to open it in and a model that can see the
-// screenshot. Either missing, a look is nothing it could owe.
-func renderRoot(session *browser.Session, entry *config.ProviderEntry, root string) string {
-	if session == nil || entry == nil || !config.EffectiveVision(entry) {
+// workspace, when the agent has a browser offered to it and a model that can see
+// the screenshot. Either missing, a look is nothing it could owe. A session the
+// person holds alone does not qualify: turning the browser tools off must not
+// leave the agent opening pages it was told it has no browser for.
+func renderRoot(session *browser.Session, offered bool, entry *config.ProviderEntry, root string) string {
+	if session == nil || !offered || entry == nil || !config.EffectiveVision(entry) {
 		return ""
 	}
 	return root

@@ -2,7 +2,7 @@
 const crypto = require("node:crypto");
 const { WebContentsView, session } = require("electron");
 const { installPaneReload } = require("./reload");
-const { guestNavigationAllowed, typed } = require("./browserguard");
+const { guestNavigationAllowed, externalHandoff, typed } = require("./browserguard");
 const { ARM, STOP } = require("./elementpick");
 const { InputWake } = require("./inputwake");
 const { KeyboardKeeper } = require("./keyboard");
@@ -53,12 +53,20 @@ const ENABLE_SHAPE = /^[A-Za-z]+\.enable$/;
 // view on its own partition, never the session the window's credential lives in.
 // An unwatched page is parked at a one-pixel corner; an idle one sleeps whole.
 class BrowserViews {
-  constructor({ win, kernelOrigin, sleepAfterMs = 15 * 60_000, sweepMs = 60_000, maxAwake = 6 }) {
+  constructor({ win, kernelOrigin, sleepAfterMs = 15 * 60_000, sweepMs = 60_000, maxAwake = 6, isProtocolAllowed = () => false, openProtocol = () => {}, rememberProtocol = () => {} }) {
     this.win = win;
     this.kernelOrigin = kernelOrigin;
     this.entries = new Map();
     this.guarded = new Set();
     this.logins = new Map();
+    // A page navigating to a custom scheme asks the person; each unanswered ask
+    // lives here until they answer or its page closes. main supplies the three
+    // facts this process cannot reach: whether a scheme is already allowed, how
+    // to invoke it, and where to remember a standing allowance.
+    this.handoffs = new Map();
+    this.isProtocolAllowed = isProtocolAllowed;
+    this.openProtocol = openProtocol;
+    this.rememberProtocol = rememberProtocol;
     // host + certificate fingerprint pairs the person chose to proceed past,
     // for this run only: a restart, or a different certificate, asks again.
     this.trusted = new Set();
@@ -228,13 +236,18 @@ class BrowserViews {
     }
     const allowed = (to) => guestNavigationAllowed(to, this.kernelOrigin);
     contents.on("will-navigate", (event, to) => {
-      if (!allowed(to)) event.preventDefault();
+      if (allowed(to)) return;
+      event.preventDefault();
+      this.offerHandoff(targetId, contents, to);
     });
     contents.on("will-redirect", (event, to) => {
-      if (!allowed(to)) event.preventDefault();
+      if (allowed(to)) return;
+      event.preventDefault();
+      this.offerHandoff(targetId, contents, to);
     });
     contents.setWindowOpenHandler(({ url: to }) => {
       if (allowed(to)) entry.onPopup(to);
+      else this.offerHandoff(targetId, contents, to);
       return { action: "deny" };
     });
     installPaneReload(contents);
@@ -988,6 +1001,38 @@ class BrowserViews {
     else callback();
   }
 
+  // offerHandoff asks the person before a page's navigation to a custom scheme
+  // reaches the operating system. A scheme the browser draws itself is dropped
+  // as it always was; a scheme the person already let stand is invoked without
+  // asking, so a standing choice does not re-prompt on every login.
+  offerHandoff(targetId, contents, to) {
+    const handoff = externalHandoff(to);
+    if (!handoff) return;
+    if (this.isProtocolAllowed(handoff.scheme)) {
+      this.openProtocol(handoff.target);
+      return;
+    }
+    const id = crypto.randomUUID();
+    this.handoffs.set(id, { targetId, scheme: handoff.scheme, target: handoff.target });
+    this.send("browser:handoff", {
+      id,
+      targetId,
+      scheme: handoff.scheme,
+      target: handoff.target,
+      source: typeof contents.getURL === "function" ? String(contents.getURL()) : "",
+    });
+  }
+
+  // answerHandoff settles one ask. Only the two allowings invoke; a standing
+  // one is remembered before the invoke, so a later launch needs no ask at all.
+  answerHandoff(id, decision) {
+    const ask = this.handoffs.get(id);
+    if (!ask) return;
+    this.handoffs.delete(id);
+    if (decision === "always") this.rememberProtocol(ask.scheme);
+    if (decision === "once" || decision === "always") this.openProtocol(ask.target);
+  }
+
   report(targetId, failure, entry) {
     const cert = entry?.certificate;
     if (failure && cert && failure.reason.startsWith("ERR_CERT_") && cert.host === hostOf(failure.url)) {
@@ -1028,6 +1073,7 @@ class BrowserViews {
       this.sweeper = null;
     }
     for (const id of [...this.logins.keys()]) this.answerLogin(id);
+    for (const id of [...this.handoffs.keys()]) this.handoffs.delete(id);
     for (const entry of [...this.entries.values()]) entry.close();
   }
 }

@@ -88,4 +88,41 @@ function pickPagePrefs(prefs) {
   return page;
 }
 
-module.exports = { PREFIX, PAGE_SLEEP_MS, pageSleepAfterMs, prefsFile, pick, loadPrefs, savePrefs, registerPrefs };
+// The schemes a person let a page hand to a native application, kept past this
+// run so a later launch asks about none of them again. One JSON string array
+// under a key, because prefs keep only string values.
+const EXTERNAL_PROTOCOLS_KEY = "rx-external-allowed";
+const SCHEME = /^[a-z][a-z0-9+.-]*$/;
+
+// allowedProtocols reads the allow-list from a prefs object and keeps only well
+// formed scheme names, deduplicated. A damaged value allows nothing: it must
+// never widen what a page may hand to the operating system.
+function allowedProtocols(prefs) {
+  let list;
+  try {
+    list = JSON.parse(prefs?.[EXTERNAL_PROTOCOLS_KEY] ?? "[]");
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  for (const item of list) {
+    if (typeof item === "string" && SCHEME.test(item)) seen.add(item.toLowerCase());
+  }
+  return [...seen];
+}
+
+// withProtocolAdded returns prefs with one more scheme allowed, for saving back.
+// An invalid scheme, or one already present, leaves the prefs untouched.
+function withProtocolAdded(prefs, scheme) {
+  const name = String(scheme ?? "").toLowerCase();
+  if (!SCHEME.test(name)) return prefs;
+  const list = allowedProtocols(prefs);
+  if (list.includes(name)) return prefs;
+  return { ...prefs, [EXTERNAL_PROTOCOLS_KEY]: JSON.stringify([...list, name]) };
+}
+
+module.exports = {
+  PREFIX, PAGE_SLEEP_MS, pageSleepAfterMs, prefsFile, pick, loadPrefs, savePrefs, registerPrefs,
+  EXTERNAL_PROTOCOLS_KEY, allowedProtocols, withProtocolAdded,
+};

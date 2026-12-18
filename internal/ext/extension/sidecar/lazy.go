@@ -34,35 +34,52 @@ func (m *Manager) OnDemand() bool {
 	return m != nil && m.lazy != nil
 }
 
-func toolOnlyPackage(p pluginpkg.InstalledPackage) bool {
+// deferOnDemand reports whether a runtime package may stay unstarted until the
+// model calls its tool or the user opens its page. Deferring is safe only when
+// nothing must come out of a live handshake before the snapshot freezes — a
+// provider's catalog, an interceptor's or a strategy's claim — and when
+// something can bring it up: a tool call, or opening a declared web page.
+func deferOnDemand(p pluginpkg.InstalledPackage) bool {
 	rt := p.Package.Manifest.Runtime
 	if rt == nil || rt.Required || len(rt.Intercepts) != 0 || len(rt.Replaces) != 0 {
 		return false
-	}
-	for _, c := range rt.Capabilities {
-		if c != "tools" {
-			return false
-		}
 	}
 	for _, c := range p.Package.Manifest.Provides {
 		if c.Kind != "tool" {
 			return false
 		}
 	}
-	return len(rt.Tools) > 0 || rt.DynamicTools
+	for _, c := range rt.Capabilities {
+		switch c {
+		case "tools", "ui", "secrets", pluginpkg.CapabilitySecretsLive, "session.read", "session.submit":
+		default:
+			return false
+		}
+	}
+	if len(rt.Tools) > 0 || rt.DynamicTools {
+		return true
+	}
+	for _, s := range rt.Surfaces() {
+		if s.Render == pluginpkg.RenderWeb && s.Placement == pluginpkg.PlacementWorkbench {
+			return true
+		}
+	}
+	return false
 }
 
-func StartLivePackages(ctx context.Context, home string, packages []pluginpkg.InstalledPackage, session protocol.SessionContext, ui UIHandler, resolve ...func([]pluginpkg.InstalledPackage) ([]pluginpkg.InstalledPackage, error)) (*Manager, []string, error) {
+// startPartitioned starts the packages that must be live at boot and files the
+// deferrable ones under a lazy set the manager brings up on demand. resolve
+// re-filters the deferred candidates against canonical state on each check; nil
+// trusts the package set handed in.
+func startPartitioned(ctx context.Context, home string, packages []pluginpkg.InstalledPackage, session protocol.SessionContext, ui UIHandler, resolve func([]pluginpkg.InstalledPackage) ([]pluginpkg.InstalledPackage, error)) (*Manager, []string, error) {
 	life, cancel := context.WithCancel(ctx)
 	lazy := &lazyPackages{life: life, cancel: cancel, home: home, session: session, ui: ui,
 		packages: map[string]pluginpkg.InstalledPackage{}, pending: map[string]*lazyStart{}, active: map[string]string{},
 		calls: map[*Client]int{}, retired: map[*Client]bool{}}
-	if len(resolve) > 0 {
-		lazy.resolve = resolve[0]
-	}
+	lazy.resolve = resolve
 	var eager []pluginpkg.InstalledPackage
 	for _, p := range packages {
-		if toolOnlyPackage(p) {
+		if deferOnDemand(p) {
 			lazy.packages[p.Installed.Name] = p
 		} else {
 			eager = append(eager, p)
@@ -82,6 +99,38 @@ func StartLivePackages(ctx context.Context, home string, packages []pluginpkg.In
 	return m, warnings, nil
 }
 
+func StartLivePackages(ctx context.Context, home string, packages []pluginpkg.InstalledPackage, session protocol.SessionContext, ui UIHandler, resolve ...func([]pluginpkg.InstalledPackage) ([]pluginpkg.InstalledPackage, error)) (*Manager, []string, error) {
+	var r func([]pluginpkg.InstalledPackage) ([]pluginpkg.InstalledPackage, error)
+	if len(resolve) > 0 {
+		r = resolve[0]
+	}
+	return startPartitioned(ctx, home, packages, session, ui, r)
+}
+
+// partitionLazy files the deferrable packages of a manager that started its
+// processes another way (a rebuild that adopted live clients), so a page-only
+// package stays on demand across generations instead of being adopted eager. A
+// deferred package the previous generation had already brought up keeps its
+// active key rather than filing back to the lazy set.
+func partitionLazy(m *Manager, home string, packages []pluginpkg.InstalledPackage, session protocol.SessionContext, ui UIHandler) {
+	life, cancel := context.WithCancel(context.Background())
+	lazy := &lazyPackages{life: life, cancel: cancel, home: home, session: session, ui: ui,
+		packages: map[string]pluginpkg.InstalledPackage{}, pending: map[string]*lazyStart{}, active: map[string]string{},
+		calls: map[*Client]int{}, retired: map[*Client]bool{}}
+	for _, p := range packages {
+		if !deferOnDemand(p) {
+			lazy.active[p.Installed.Name] = livePackageKey(p)
+			continue
+		}
+		if m.Client(p.Installed.Name) != nil {
+			lazy.active[p.Installed.Name] = livePackageKey(p)
+			continue
+		}
+		lazy.packages[p.Installed.Name] = p
+	}
+	m.lazy = lazy
+}
+
 func (m *Manager) DeferredPackages() []pluginpkg.InstalledPackage {
 	if m == nil {
 		return nil
@@ -99,7 +148,7 @@ func (m *Manager) DeferredPackages() []pluginpkg.InstalledPackage {
 		}
 		var out []pluginpkg.InstalledPackage
 		for _, p := range packages {
-			if toolOnlyPackage(p) {
+			if deferOnDemand(p) {
 				m.lazy.packages[p.Installed.Name] = p
 				out = append(out, p)
 			}
@@ -155,7 +204,7 @@ func (m *Manager) EnsureReady(ctx context.Context, name string) (*Client, error)
 			break
 		}
 	}
-	if current == nil || deferred && !toolOnlyPackage(*current) {
+	if current == nil || deferred && !deferOnDemand(*current) {
 		m.retireLiveClient(name)
 		return nil, fmt.Errorf("extension %s was removed, disabled or requires a new runtime", name)
 	}
@@ -248,6 +297,29 @@ func (m *Manager) startDeferred(p pluginpkg.InstalledPackage, lazy *lazyPackages
 	}
 	start.client, start.err = client, err
 	close(start.done)
+}
+
+// DeferredPageDecl is one workbench page a not-yet-started package declared in
+// its manifest, grouped under its owning plugin.
+type DeferredPageDecl struct {
+	PluginID string
+	Pages    []pluginpkg.UISurface
+}
+
+// DeferredPages lists the pages declared by packages filed on demand, so the
+// frontend renders their cards before any process runs. A deferred package has
+// no client, so its manifest is the only source the host can read.
+func (m *Manager) DeferredPages() []DeferredPageDecl {
+	if m == nil {
+		return nil
+	}
+	var out []DeferredPageDecl
+	for _, p := range m.DeferredPackages() {
+		if pages := webSurfacePages(p.Package.Manifest.Runtime); len(pages) > 0 {
+			out = append(out, DeferredPageDecl{PluginID: p.Installed.Name, Pages: pages})
+		}
+	}
+	return out
 }
 
 func livePackageKey(p pluginpkg.InstalledPackage) string {

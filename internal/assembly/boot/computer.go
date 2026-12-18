@@ -11,7 +11,7 @@ import (
 // bindMachineTools binds the tools that reach past the workspace into this
 // machine: its browser, and its applications when the host provides a driver. They
 // replace the unbound built-ins, so they are bound after those are registered.
-func bindMachineTools(reg *tool.Registry, cfg *config.Config, root string, reused *browser.Session, driver *computer.Driver) *browser.Session {
+func bindMachineTools(reg *tool.Registry, cfg *config.Config, root string, reused *browser.Session, driver *computer.Driver) (*browser.Session, bool) {
 	if driver != nil {
 		for _, t := range builtin.ComputerTools(computer.NewSession(driver)) {
 			reg.Add(t)
